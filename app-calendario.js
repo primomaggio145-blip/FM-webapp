@@ -5810,6 +5810,7 @@ const safeInsertRecurringLesson = async (lesson, setLessons) => {
     corso_nome:       lesson.courseName || null,
     gruppo_id:        lesson.gruppoId ? String(lesson.gruppoId) : null,
     gruppo_nome:      lesson.gruppoNome || null,
+    ...(lesson.etichetta ? { etichetta: lesson.etichetta } : {}),   // [FM-ETICHETTA-COLL]
     students:         lesson.students && lesson.students.length > 0 ? lesson.students : null, // [FM-STUDENTS-JSONB] array vero, non stringa
     // NUOVO ISCRITTO: mancavano del tutto — una lezione "nuovo iscritto" con ricorrenza
     // impostata perdeva questi dati ad ogni occorrenza auto-generata (es. dopo aver
@@ -6652,6 +6653,14 @@ function stessaSerieIndividuale(l, lesson) {
 const lessonLabel = l => isColl(l)
   ? (l.courseName||"Collettiva")
   : (l.student||"");
+
+// [FM-ETICHETTA-COLL] Titolo di una lezione collettiva nelle viste OGGI / SETTIMANA / MESE: se è stata
+// inserita un'etichetta facoltativa compare al posto del nome del corso (stesso punto, stesso stile);
+// senza etichetta resta il nome del corso come prima. Non usarla altrove (modali, elenchi, report).
+const fmCollNome = (l, fallback) => {
+  const et = l && l.etichetta ? String(l.etichetta).trim() : '';
+  return et || (l && l.courseName) || fallback || '';
+};
 
 // [FM-RECUPERO-ETICHETTA] Lezione di recupero FISSATA (quella effettivamente svolta, non la lezione
 // originale "da recuperare" attenuata): nel calendario mostra "RECUPERO DEL <data lezione recuperata>"
@@ -7564,7 +7573,7 @@ const LessonPill = ({ lesson, onClick, compact=false, courses, onInfoHover }) =>
       /* Riga 1: ora · nome/corso */
       , (() => {
         let label = "";
-        if(lesson.tipo==="collettivo") label = lesson.hour + " · " + (lesson.courseName||"Collettiva");
+        if(lesson.tipo==="collettivo") label = lesson.hour + " · " + fmCollNome(lesson, "Collettiva");
         else if(lesson.tipo==="prova") label = lesson.hour + " · Prova";
         else if(lesson.tipo==="sala_prove") label = lesson.hour + " · Sala Prove";
         else if(isRecuperoFissato(lesson)) label = lesson.hour + " · " + recuperoDelLabel(lesson, compact);
@@ -8996,7 +9005,7 @@ const DayView = ({ date, lessons, onSelect, isMobile, config, courses, perAula, 
               , React.createElement(Ic, { n: "group", size: 14, stroke: hex })
               , React.createElement('span', { style: { fontSize: 12, fontWeight: 700, color: hex } }, (l.hour || "").slice(0, 5))
               , React.createElement('span', { style: { fontSize: 11, background: `${hex}15`, color: hex, border: `1px solid ${hex}40`, borderRadius: 4, padding: "1px 6px" } }, "Collettiva")
-              , React.createElement('span', { style: { fontSize: 14, fontWeight: 600, color: hex } }, l.courseName || "Collettiva")
+              , React.createElement('span', { style: { fontSize: 14, fontWeight: 600, color: hex } }, fmCollNome(l, "Collettiva"))
             )
             , React.createElement('div', { style: { fontSize: 12, color: C.textMuted } }
               , "Condotta da " + (l.teacher || "—") + (l._collInfoMiei && l._collInfoMiei.length ? " · I tuoi allievi: " + l._collInfoMiei.join(", ") : ""))
@@ -9080,7 +9089,7 @@ const DayView = ({ date, lessons, onSelect, isMobile, config, courses, perAula, 
                 , React.createElement('div', {style:{minWidth:0}}
                   , l.tipo==="collettivo" ? (
                     React.createElement(React.Fragment, null
-                      , React.createElement('div',{style:{fontSize:14,fontWeight:600,color:hex,marginBottom:2}},l.courseName)
+                      , React.createElement('div',{style:{fontSize:14,fontWeight:600,color:hex,marginBottom:2}},fmCollNome(l))
                       , React.createElement('div',{style:{fontSize:12,color:C.textMuted,display:"flex",gap:8,flexWrap:"wrap"}}
                         , l.teacher && React.createElement('span',null,l.teacher)
                         , l.room && React.createElement('span',null,"· ",l.room)
@@ -9129,7 +9138,7 @@ const DayView = ({ date, lessons, onSelect, isMobile, config, courses, perAula, 
                   , l.tipo==="collettivo" ? (
                     React.createElement(React.Fragment, null
                       , React.createElement('div', { style: {display:"flex", alignItems:"center", gap:8, marginBottom:4, flexWrap:"wrap"}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 4801}}
-                        , React.createElement('span', { style: {fontSize:15, fontWeight:600, color:hex}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 4802}}, l.courseName)
+                        , React.createElement('span', { style: {fontSize:15, fontWeight:600, color:hex}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 4802}}, fmCollNome(l))
                         , React.createElement('span', { style: {fontSize:11, background:`${hex}15`, color:hex, border:`1px solid ${hex}40`, borderRadius:4, padding:"1px 7px", letterSpacing:"0.05em"}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 4803}}, "Collettiva")
                         , l.recurrence !== "Nessuna" && React.createElement(Ic, { n: "repeat", size: 12, stroke: C.textDim, __self: this, __source: {fileName: _jsxFileName, lineNumber: 4806}})
                       )
@@ -9279,7 +9288,7 @@ const DayView = ({ date, lessons, onSelect, isMobile, config, courses, perAula, 
     const hex = isSalaProve(l) ? (l.stato === "in_attesa" ? "#f59e0b" : C.orange2) : lessonHex(l, courses);
     const dot = l.inRecupero && !l.attendance ? '#f59e0b' : attHex(l.attendance);
     const titolo = isSalaProve(l) ? "🤘 Sala Prove" + (salaNome(l) ? " · " + salaNome(l) : "")
-      : isColl(l) ? (l.courseName || "Collettiva")
+      : isColl(l) ? fmCollNome(l, "Collettiva")
       : isProva(l) ? (l.contactName || "Lezione prova")
       : isRecuperoFissato(l) ? recuperoDelLabel(l)
       : (l.student || (l.nuovoIscritto ? (l.contactName || "🆕 Nuovo iscritto") : ""));
@@ -9578,7 +9587,7 @@ const WeekView = ({ weekStart, lessons, onSelect, config, isMobile, courses, onD
                 // ── Mobile: cella ultra-compatta — solo puntino presenza + allievo + corso ──
                 if (isMobile) {
                   const nome = isSala ? `🤘 ${salaNome(l) ? salaNome(l).split(" ")[0] : normHour}`
-                    : isColl(l)  ? (l.courseName||"Coll.")
+                    : isColl(l)  ? fmCollNome(l, "Coll.")
                     : isProva(l) ? (l.contactName||"Prova")
                     : isRecuperoFissato(l) ? recuperoDelLabel(l, true)
                     : l.student ? l.student.split(" ")[0]
@@ -9650,7 +9659,7 @@ const WeekView = ({ weekStart, lessons, onSelect, config, isMobile, courses, onD
                       , isSala
                         ? `🤘 ${normHour}${salaNome(l) ? " · " + salaNome(l) : "–" + normFine}`
                         : `${normHour} · ${
-                            isColl(l)  ? (l.courseName||"Coll.")
+                            isColl(l)  ? fmCollNome(l, "Coll.")
                           : isProva(l) ? (l.contactName||"Prova")
                           : isRecuperoFissato(l) ? recuperoDelLabel(l)
                           : l.student ? l.student.split(" ")[0]
@@ -10322,6 +10331,7 @@ const CollectiveLessonForm = ({ initial, duplicata, courses, students, docenti:_
     exercises: initial?.exercises || "",
     recurrence:initial?.recurrence|| "Nessuna",
     attendance:initial?.attendance|| "",
+    etichetta: initial?.etichetta || "",   // [FM-ETICHETTA-COLL]
   });
   const [err, setErr] = useState({});
   const set = (k,v) => setForm(p=>({...p,[k]:v}));
@@ -10439,6 +10449,7 @@ const CollectiveLessonForm = ({ initial, duplicata, courses, students, docenti:_
       durata: form.durata || 60,
       gruppoId:   selGruppoId || null,
       gruppoNome: selGruppo ? selGruppo.nome : null,
+      etichetta:  (form.etichetta || "").trim(),   // [FM-ETICHETTA-COLL] facoltativa
     };
     const conflitti = trovaConflittiOrario(nuovaLezione, _lessonsCLF || []);
     if (conflitti.length > 0) { setConflittiOrario(conflitti); return; }
@@ -10578,6 +10589,9 @@ const CollectiveLessonForm = ({ initial, duplicata, courses, students, docenti:_
           , React.createElement(Sel, { label: "Sala *", value: form.room,
             onChange: e=>{ set("room",e.target.value); setErr(p=>({...p,room:undefined})); }, options: opzioniSala(initial&&initial.room), error: err.room })
         )
+        , React.createElement(Input, { label: "Etichetta (facoltativa)", value: form.etichetta || "",
+          onChange: e=>set("etichetta", String(e.target.value||"").slice(0,40)),
+          placeholder: "Es. Gruppo avanzato, Prove spettacolo… (compare come titolo nel calendario)" })
         , React.createElement(FMEditorTesto, { label: "Argomento", value: form.topic, /* [FM-TESTO-FORMATTATO] */
           onChange: v=>set("topic",v), rows: 2,
           placeholder: `Es. Introduzione a ${selCourse.name}` })
@@ -13342,6 +13356,8 @@ const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, course
       }
       // [FM-STATO-BRANO-LEZIONE] stato dei brani di questa lezione → registro dell'allievo
       sincronizzaStatiRegistroAllievi(dataFinal, null, lessons, propSetStudents);
+      // [FM-SCALETTA-SYNC] brani assegnati all'allievo → aggiorna anche programma/scaletta dei concerti che li contengono
+      if (typeof fmSyncLezioneBraniConcerti === 'function') fmSyncLezioneBraniConcerti(dataFinal);
 
       // ── 3. Salva allegati della lezione con il nuovo lessonId ──
       // (i file sono già stati caricati su Storage dal form; qui li colleghiamo al DB,
@@ -13430,6 +13446,8 @@ const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, course
         notifyRepertorioAggiunto(lesson.students.map(s => s.name), lesson.teacher, _titoliColl);
       }
 
+      // [FM-SCALETTA-SYNC] brani assegnati agli allievi → aggiorna anche programma/scaletta dei concerti
+      if (typeof fmSyncLezioneBraniConcerti === 'function') fmSyncLezioneBraniConcerti(lesson);
       closeModal();
       // GCal: crea evento
       gcalSyncLesson('sync_one', lesson);
@@ -13575,6 +13593,7 @@ const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, course
           corso_nome:       mergedCourseName,
           gruppo_id:        dataNormFull.gruppoId ? String(dataNormFull.gruppoId) : null,
           gruppo_nome:      dataNormFull.gruppoNome || null,
+          ...((dataNormFull.etichetta || dataNormFull._hasEtichetta || (existingLesson && (existingLesson.etichetta || existingLesson._hasEtichetta))) ? { etichetta: (dataNormFull.etichetta || '').trim() || null } : {}), // [FM-ETICHETTA-COLL] (svuotare l'etichetta la rimuove dal DB)
           students:         mergedStudents.length > 0 ? mergedStudents : null, // [FM-STUDENTS-JSONB]
           contact_name:     dataNormFull.contactName || null,
           phone:            dataNormFull.phone       || null,
@@ -13750,6 +13769,8 @@ const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, course
       }
       // [FM-STATO-BRANO-LEZIONE] stati cambiati in questa modifica → registro degli allievi
       sincronizzaStatiRegistroAllievi({ ...dataNormFull, id: data.id }, existingLesson || null, lessons, propSetStudents);
+      // [FM-SCALETTA-SYNC] brani assegnati all'allievo → aggiorna anche programma/scaletta dei concerti che li contengono
+      if (typeof fmSyncLezioneBraniConcerti === 'function') fmSyncLezioneBraniConcerti({ ...dataNormFull, id: data.id });
 
       // ── Crea lezione successiva se ricorrente e viene segnata presenza ──
       const originalLesson = (lessons||[]).find(l => l.id === data.id);
@@ -14799,6 +14820,8 @@ const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, course
               setLessons(p => p.map(l => l.id === updated.id ? {...l,...updated} : l));
               // [FM-STATO-BRANO-LEZIONE] se è cambiato lo stato di un brano, aggiorna il registro allievi
               sincronizzaStatiRegistroAllievi({ ...(_primaUpd || {}), ...updated }, _primaUpd, lessons, propSetStudents);
+              // [FM-SCALETTA-SYNC] brani assegnati all'allievo → aggiorna anche programma/scaletta dei concerti
+              if (typeof fmSyncLezioneBraniConcerti === 'function') fmSyncLezioneBraniConcerti({ ...(_primaUpd || {}), ...updated });
               // Persisti su Supabase
               const sb = window.supabaseClient;
               if (sb && updated.id) {

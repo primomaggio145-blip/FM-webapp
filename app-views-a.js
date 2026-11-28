@@ -1572,7 +1572,7 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     } else {
       setItems(autoItems);
     }
-  }, [evento.id]);
+  }, [evento.id, JSON.stringify(evento.scaletta||[])]); // [FM-SCALETTA-SYNC] si riallinea se la scaletta cambia dall'esterno
 
   const save = (newItems) => {
     setItems(newItems);
@@ -1890,6 +1890,119 @@ const derivePartecipanti = (evento, studentsList) => {
   });
 
   return Object.values(map).map(p => ({...p, brani: Array.from(p.brani)}));
+};
+
+// [FM-SCALETTA-SYNC] ─── Esecutori della scaletta allineati a programma e lezioni ───────────────────
+// La scaletta salvata (concerti.scaletta) tiene gli esecutori come testo libero ("Mario Rossi, Anna Verdi"),
+// separato dal programma strutturato (concerti.programma, con studentId). Quando gli allievi cambiano nel
+// programma o in una lezione, la scaletta salvata restava vecchia: derivePartecipanti() la rilegge come fonte e
+// le modifiche andavano perse. Queste funzioni applicano alla scaletta SOLO la differenza (allievi tolti,
+// rinominati, aggiunti): i nomi scritti a mano che non appartengono al programma restano intatti.
+const fmNormNome = s => String(s==null?'':s).toLowerCase().replace(/\s+/g,' ').trim();
+const fmSplitPerformer = t => String(t||'').split(',').map(x=>x.trim()).filter(Boolean);
+const fmNomiVoceProgramma = p => [
+  ...((p&&p.allievi)||[]).map(a=>a&&a.studentName),
+  ...((p&&p.docenti)||[]).map(d=>d&&d.docenteName),
+].filter(Boolean);
+const fmRiallineaScaletta = (scaletta, vecchioProg, nuovoProg) => {
+  const sc = Array.isArray(scaletta) ? scaletta : [];
+  if (sc.length === 0) return sc;
+  const perTitolo = prog => {
+    const m = new Map();
+    (prog||[]).forEach(p => { const k = fmNormNome(p && (p.branoTitle||p.title)); if (k && !m.has(k)) m.set(k,p); });
+    return m;
+  };
+  const vecchi = perTitolo(vecchioProg), nuovi = perTitolo(nuovoProg);
+  return sc.map(it => {
+    if (!it) return it;
+    const k = fmNormNome(it.brano);
+    const nP = nuovi.get(k);
+    if (!nP) return it;                       // voce manuale o brano non in programma: invariata
+    const oP = vecchi.get(k);
+    const vecchiNomi = new Set(fmNomiVoceProgramma(oP).map(fmNormNome));
+    const nuoviNomi  = fmNomiVoceProgramma(nP);
+    const nuoviSet   = new Set(nuoviNomi.map(fmNormNome));
+    // stesso allievo/docente (stesso id) con nome modificato → il nome in scaletta segue il nuovo
+    const rinomina = new Map();
+    if (oP) {
+      [['allievi','studentId','studentName'],['docenti','docenteId','docenteName']].forEach(([lista,idK,nomeK]) => {
+        (oP[lista]||[]).forEach(o => {
+          const n = (nP[lista]||[]).find(x => x && o && x[idK]!=null && String(x[idK])===String(o[idK]));
+          if (n && n[nomeK] && o[nomeK] && fmNormNome(n[nomeK])!==fmNormNome(o[nomeK])) rinomina.set(fmNormNome(o[nomeK]), n[nomeK]);
+        });
+      });
+    }
+    const out = [];
+    fmSplitPerformer(it.performer).forEach(n => {
+      const kn = fmNormNome(n);
+      if (rinomina.has(kn)) { out.push(rinomina.get(kn)); return; }
+      if (vecchiNomi.has(kn) && !nuoviSet.has(kn)) return;   // tolto dal programma → tolto anche dalla scaletta
+      out.push(n);
+    });
+    nuoviNomi.forEach(n => {                                  // aggiunto al programma → aggiunto alla scaletta
+      const kn = fmNormNome(n);
+      if (!vecchiNomi.has(kn) && !out.some(x => fmNormNome(x)===kn)) out.push(n);
+    });
+    const performer = out.join(', ');
+    return performer === (it.performer||'') ? it : { ...it, performer };
+  });
+};
+
+// Un brano assegnato a un allievo in una lezione (individuale o collettiva) compare come esecutore anche
+// nel programma e nella scaletta dei concerti (non conclusi) che contengono quel brano.
+const fmSyncLezioneBraniConcerti = async (lesson) => {
+  try {
+    const sb = window.supabaseClient;
+    if (!sb || !lesson) return;
+    const ids = (lesson.repertorioIds||[]).map(String).filter(Boolean);
+    if (ids.length === 0) return;
+    const allStu = (window.__FM_DATA__ && window.__FM_DATA__.students) || [];
+    let studs = [];
+    if (Array.isArray(lesson.students) && lesson.students.length > 0) {
+      studs = lesson.students.filter(s => s && s.id!=null && (s.name||s.nome)).map(s => ({ id:s.id, name:s.name||s.nome }));
+    } else {
+      const perId = (lesson.studentId!=null && lesson.studentId!=='') ? allStu.find(s => String(s.id)===String(lesson.studentId)) : null;
+      const st = perId || (lesson.student ? allStu.find(s => fmNormNome(s.name||s.nome)===fmNormNome(lesson.student)) : null);
+      if (st) studs = [{ id: st.id, name: st.name||st.nome }];
+    }
+    if (studs.length === 0) return;
+    const rep = window.__repertorio__ || [];
+    const titoliNorm = new Set(ids.map(id => { const b = rep.find(r => String(r.id)===id); return b ? fmNormNome(b.title||b.titolo) : ''; }).filter(Boolean));
+    const { data: righe, error } = await sb.from('concerti').select('id,tipo,stato,programma,scaletta,partecipanti');
+    if (error) { console.warn('[FM] sync lezione→concerti (lettura):', error.message); return; }
+    const pjArr = v => { if(!v) return []; if(Array.isArray(v)) return v; try { const r=JSON.parse(v); return Array.isArray(r)?r:[]; } catch(e) { return []; } };
+    let toccati = 0;
+    for (const row of (righe||[])) {
+      if (row.stato === 'completato' || row.stato === 'annullato') continue;
+      const prog = pjArr(row.programma), scal = pjArr(row.scaletta);
+      let cambiato = false;
+      const nuovoProg = prog.map(p => {
+        if (!p || !ids.includes(String(p.branoId))) return p;
+        const al = [...(p.allievi||[])];
+        studs.forEach(s => { if (!al.some(a => a && String(a.studentId)===String(s.id))) al.push({ studentId: s.id, studentName: s.name }); });
+        if (al.length === (p.allievi||[]).length) return p;
+        cambiato = true;
+        return { ...p, allievi: al };
+      });
+      let nuovaScal = fmRiallineaScaletta(scal, prog, nuovoProg);
+      // voci di scaletta senza corrispondente nel programma (testo libero) con lo stesso titolo del brano
+      nuovaScal = nuovaScal.map(it => {
+        if (!it || !titoliNorm.has(fmNormNome(it.brano))) return it;
+        const nomi = fmSplitPerformer(it.performer);
+        const mancanti = studs.map(s => s.name).filter(n => !nomi.some(x => fmNormNome(x)===fmNormNome(n)));
+        if (mancanti.length === 0) return it;
+        cambiato = true;
+        return { ...it, performer: [...nomi, ...mancanti].join(', ') };
+      });
+      if (!cambiato) continue;
+      const { error: errUp } = await sb.from('concerti').update({ programma: nuovoProg, scaletta: nuovaScal }).eq('id', row.id);
+      if (errUp) { console.warn('[FM] sync lezione→concerto', row.id, errUp.message); continue; }
+      toccati++;
+      try { await fmSyncPartecipantiConcerto(row.id, derivePartecipanti({ ...row, programma: nuovoProg, scaletta: nuovaScal, partecipanti: pjArr(row.partecipanti) }, allStu)); }
+      catch(e) { console.warn('[FM] sync partecipanti (da lezione)', row.id, e && e.message); }
+    }
+    if (toccati > 0 && window.__FM_FORCE_REFRESH__) window.__FM_FORCE_REFRESH__();
+  } catch(e) { console.warn('[FM] fmSyncLezioneBraniConcerti:', e && e.message); }
 };
 
 // [FM-FIX-BRANO-CONCERTO] Sincronizza la tabella relazionale concerti_partecipanti (fonte di verità).
@@ -2642,9 +2755,14 @@ const ConcertiView = ({ students:propStudents, brani:propBraniCV, quickAction, c
     if (rimossi.length > 0 && window.__FM_FORCE_REFRESH__) window.__FM_FORCE_REFRESH__();
   };
 
-  const handleSave   = async ev => {
-    const isNew = !concerti.some(x=>x.id===ev.id);
-    const vecchio = concerti.find(x=>x.id===ev.id);
+  const handleSave   = async ev0 => {
+    const isNew = !concerti.some(x=>x.id===ev0.id);
+    const vecchio = concerti.find(x=>x.id===ev0.id);
+    // [FM-SCALETTA-SYNC] se nel modale cambiano gli allievi del programma (tolti/sostituiti/rinominati) la scaletta
+    // salvata va allineata, altrimenti derivePartecipanti() li rilegge da lì e la modifica viene persa
+    const ev = (vecchio && JSON.stringify(vecchio.programma||[]) !== JSON.stringify(ev0.programma||[]))
+      ? { ...ev0, scaletta: fmRiallineaScaletta(ev0.scaletta, vecchio.programma, ev0.programma) }
+      : ev0;
     setConcerti(p=>[...p.filter(x=>x.id!==ev.id),ev]);
     setModal(null);
     if(_optionalChain([selected, 'optionalAccess', _77 => _77.id])===ev.id) setSelected(ev);
@@ -2705,8 +2823,12 @@ const ConcertiView = ({ students:propStudents, brani:propBraniCV, quickAction, c
       }
     } catch(e) { console.warn('[FM] handleUpdateLista exception:', e?.message); }
   };
-  const handleUpdate = async ev => {
-    const vecchio = concerti.find(x=>x.id===ev.id);
+  const handleUpdate = async ev0 => {
+    const vecchio = concerti.find(x=>x.id===ev0.id);
+    // [FM-SCALETTA-SYNC] stesso allineamento di handleSave, solo se il programma è cambiato
+    const ev = (vecchio && JSON.stringify(vecchio.programma||[]) !== JSON.stringify(ev0.programma||[]))
+      ? { ...ev0, scaletta: fmRiallineaScaletta(ev0.scaletta, vecchio.programma, ev0.programma) }
+      : ev0;
     setConcerti(p=>p.map(x=>x.id===ev.id?ev:x)); setSelected(ev);
     try {
       const sb = window.supabaseClient;

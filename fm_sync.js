@@ -164,6 +164,10 @@
       // Gruppo collettivo da cui sono stati presi gli allievi (per riproporlo in modifica)
       gruppoId:   r.gruppo_id   || null,
       gruppoNome: r.gruppo_nome || null,
+      // [FM-ETICHETTA-COLL] etichetta facoltativa (titolo) delle lezioni collettive; _hasEtichetta = la
+      // colonna esiste sul DB (così non si scrive il campo prima della migrazione SQL)
+      etichetta:  r.etichetta || '',
+      _hasEtichetta: Object.prototype.hasOwnProperty.call(r, 'etichetta'),
       // [FM-LEZIONI-UTENTE] parsing "profondo": alcune righe hanno students salvato come
       // stringa JSON dentro una colonna jsonb (doppia codifica) — un solo JSON.parse
       // restituiva ancora una stringa, quindi .some() falliva e l'allievo non vedeva
@@ -418,6 +422,8 @@
         corso_nome: l.courseName || null,
         gruppo_id:   l.gruppoId   ? String(l.gruppoId) : null,
         gruppo_nome: l.gruppoNome || null,
+        // [FM-ETICHETTA-COLL] scritta solo se valorizzata o se la colonna esiste già (per poterla svuotare)
+        ...((l.etichetta || l._hasEtichetta) ? { etichetta: (l.etichetta || '').trim() || null } : {}),
         // [FM-STUDENTS-JSONB] La colonna è jsonb: va inviato l'ARRAY, non JSON.stringify().
         // Con la stringa Postgres salvava uno scalare jsonb "[...]" (doppia codifica) e la
         // policy RLS allievo_legge_proprie_lezioni (jsonb_array_elements) andava in errore
