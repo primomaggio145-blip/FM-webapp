@@ -542,6 +542,7 @@ const PANNELLI_DEF = [
   {id:"pagamenti", label:"Stato pagamenti",       desc:"Donut con distribuzione allievi",           icon:"users"},
   {id:"eventi",    label:"Prossimi eventi",       desc:"Elenco eventi in calendario",               icon:"flag"},
   {id:"report",    label:"Report lezioni mese",   desc:"Allievi oltre/in linea/sotto soglia",       icon:"chart"},
+  {id:"promemoria", label:"Promemoria admin",     desc:"Caselle da spuntare, anche ricorrenti (solo admin)", icon:"flag"},
   {id:"alert",     label:"Alert prioritari",      desc:"Morosi, lezioni da confermare",             icon:"alert"},
   {id:"attivita",  label:"Attività recente",      desc:"Feed ultimi movimenti",                     icon:"clock"},
 ];
@@ -2277,6 +2278,182 @@ function calcolaExtraPrevistiMese(lessons, students, mese, anno) {
   return out.sort((a,b) => a.dateExtra[0].localeCompare(b.dateExtra[0]) || a.student.localeCompare(b.student));
 }
 
+// ════════════════════════════════════════════════════════════════════════════════
+// [FM-ADMIN-PROMEMORIA] Promemoria dell'admin con caselle da spuntare, anche ricorrenti.
+// Tabella Supabase: admin_attivita (vedi migrazione_admin_attivita.sql). Lettura/scrittura
+// DIRETTA (non passa dal diff-sync di fm_sync.js), accessibile solo all'admin via RLS.
+// ════════════════════════════════════════════════════════════════════════════════
+const FM_PROMEMORIA_FREQ = { giorno:['giorno','giorni'], settimana:['settimana','settimane'], mese:['mese','mesi'], anno:['anno','anni'] };
+
+function fmPromParseISO(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+  return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+}
+function fmPromISO(d) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+// Una scadenza dopo `scadenzaISO`: ogni `n` giorni/settimane/mesi/anni. Per mese/anno il giorno
+// "àncora" (es. 31) viene mantenuto e ridotto solo nei mesi più corti (31 → 28/30), senza deriva.
+function fmPromAvanza(scadenzaISO, freq, n, ancora) {
+  const d = fmPromParseISO(scadenzaISO); if (!d) return null;
+  n = Math.max(1, parseInt(n, 10) || 1);
+  if (freq === 'giorno')   { d.setDate(d.getDate() + n); return fmPromISO(d); }
+  if (freq === 'settimana') { d.setDate(d.getDate() + 7 * n); return fmPromISO(d); }
+  const giorno = ancora || d.getDate();
+  const mesiDaAggiungere = freq === 'anno' ? 12 * n : n;
+  const tot = d.getFullYear() * 12 + d.getMonth() + mesiDaAggiungere;
+  const y = Math.floor(tot / 12), mo = tot % 12;
+  const ultimo = new Date(y, mo + 1, 0).getDate();
+  return fmPromISO(new Date(y, mo, Math.min(giorno, ultimo)));
+}
+// Prima scadenza FUTURA (> oggi) a partire da una scadenza: se il promemoria è stato spuntato in ritardo
+// le occorrenze saltate non si accumulano.
+function fmPromProssima(scadenzaISO, freq, n, ancora, oggiISO) {
+  let x = fmPromAvanza(scadenzaISO, freq, n, ancora), guard = 0;
+  while (x && x <= oggiISO && guard++ < 1000) x = fmPromAvanza(x, freq, n, ancora);
+  return x;
+}
+// Stato derivato: 'svolta' | 'scaduta' | 'oggi' | 'prossima' | 'senza_data'
+function fmPromStato(r, oggiISO) {
+  if (!r.ricorrente) {
+    if (r.completata) return 'svolta';
+    if (!r.scadenza) return 'senza_data';
+    return r.scadenza < oggiISO ? 'scaduta' : (r.scadenza === oggiISO ? 'oggi' : 'prossima');
+  }
+  if (r.scadenza_prec && r.scadenza && r.scadenza > oggiISO) return 'svolta';
+  if (!r.scadenza) return 'senza_data';
+  return r.scadenza < oggiISO ? 'scaduta' : (r.scadenza === oggiISO ? 'oggi' : 'prossima');
+}
+function fmPromEtichettaFreq(r) {
+  if (!r.ricorrente) return '';
+  const n = r.intervallo || 1, f = FM_PROMEMORIA_FREQ[r.frequenza] || FM_PROMEMORIA_FREQ.mese;
+  return n === 1 ? 'ogni ' + f[0] : 'ogni ' + n + ' ' + f[1];
+}
+function fmPromFmtData(iso) { const d = fmPromParseISO(iso); return d ? d.toLocaleDateString('it-IT', { day:'2-digit', month:'2-digit', year:'2-digit' }) : ''; }
+
+const AdminPromemoriaCard = () => {
+  const [righe, setRighe] = React.useState([]);
+  const [loading, setLoading] = React.useState(true);
+  const [errore, setErrore] = React.useState('');
+  const [form, setForm] = React.useState(null);       // null | {id?, titolo, note, ricorrente, frequenza, intervallo, scadenza}
+  const [mostraSvolte, setMostraSvolte] = React.useState(false);
+  const oggiISO = fmPromISO(new Date());
+
+  const carica = React.useCallback(async () => {
+    const sb = window.supabaseClient; if (!sb) { setLoading(false); return; }
+    const { data, error } = await sb.from('admin_attivita').select('*').order('created_at', { ascending: true });
+    if (error) { setErrore(/relation|does not exist|schema cache/i.test(error.message) ? 'Tabella admin_attivita mancante: esegui la migrazione SQL.' : error.message); setRighe([]); }
+    else { setErrore(''); setRighe(data || []); }
+    setLoading(false);
+  }, []);
+  React.useEffect(() => { carica(); }, [carica]);
+
+  const aggiorna = async (id, patch) => {
+    const sb = window.supabaseClient;
+    setRighe(p => p.map(r => r.id === id ? { ...r, ...patch } : r));
+    const { error } = await sb.from('admin_attivita').update(patch).eq('id', id);
+    if (error) { alert('Salvataggio non riuscito: ' + error.message); carica(); }
+  };
+
+  const spunta = (r) => {
+    const stato = fmPromStato(r, oggiISO);
+    if (!r.ricorrente) {
+      return aggiorna(r.id, r.completata ? { completata:false, completata_il:null } : { completata:true, completata_il:new Date().toISOString() });
+    }
+    if (stato === 'svolta') { // annulla: torna alla scadenza che era stata spuntata
+      return aggiorna(r.id, { scadenza: r.scadenza_prec, scadenza_prec: null, ultima_svolta: null, completata_il: null });
+    }
+    const prossima = fmPromProssima(r.scadenza || oggiISO, r.frequenza, r.intervallo, r.giorno_ancora, oggiISO);
+    aggiorna(r.id, { scadenza_prec: r.scadenza || oggiISO, scadenza: prossima, ultima_svolta: oggiISO, completata_il: new Date().toISOString() });
+  };
+
+  const elimina = async (r) => {
+    if (!window.confirm('Eliminare il promemoria «' + r.titolo + '»?')) return;
+    const { error } = await window.supabaseClient.from('admin_attivita').delete().eq('id', r.id);
+    if (error) { alert('Eliminazione non riuscita: ' + error.message); return; }
+    setRighe(p => p.filter(x => x.id !== r.id));
+  };
+
+  const salva = async () => {
+    const f = form; if (!f || !f.titolo.trim()) { alert('Inserisci il testo del promemoria'); return; }
+    if (f.ricorrente && !f.scadenza) { alert('Per un promemoria ricorrente indica la prima scadenza'); return; }
+    const sb = window.supabaseClient;
+    const d = fmPromParseISO(f.scadenza);
+    const row = {
+      titolo: f.titolo.trim(), note: (f.note || '').trim() || null,
+      ricorrente: !!f.ricorrente,
+      frequenza: f.ricorrente ? f.frequenza : null,
+      intervallo: f.ricorrente ? Math.max(1, parseInt(f.intervallo, 10) || 1) : 1,
+      scadenza: f.scadenza || null,
+      giorno_ancora: f.ricorrente && d ? d.getDate() : null,
+    };
+    let error;
+    if (f.id) {
+      // modificando le regole si riparte da una scadenza non ancora svolta
+      ({ error } = await sb.from('admin_attivita').update({ ...row, scadenza_prec: null, ultima_svolta: null }).eq('id', f.id));
+    } else {
+      ({ error } = await sb.from('admin_attivita').insert({ id: uid(), ...row }));
+    }
+    if (error) { alert('Salvataggio non riuscito: ' + error.message); return; }
+    setForm(null); carica();
+  };
+
+  const ordina = (a, b) => (a.scadenza || '9999').localeCompare(b.scadenza || '9999') || String(a.created_at||'').localeCompare(String(b.created_at||''));
+  const conStato = righe.map(r => ({ r, st: fmPromStato(r, oggiISO) }));
+  const daFare = conStato.filter(x => x.st === 'scaduta' || x.st === 'oggi').sort((a,b)=>ordina(a.r,b.r));
+  const inProg = conStato.filter(x => x.st === 'prossima' || x.st === 'senza_data').sort((a,b)=>ordina(a.r,b.r));
+  const svolte = conStato.filter(x => x.st === 'svolta').sort((a,b)=>ordina(a.r,b.r));
+
+  const colSt = { scaduta: C.red, oggi: '#f59e0b', prossima: C.textMuted, senza_data: C.textDim, svolta: C.textDim };
+  const Riga = ({ r, st }) => React.createElement('div', { key:r.id, style:{display:'flex',alignItems:'flex-start',gap:10,padding:'9px 4px',borderBottom:`1px solid ${C.border}`} }
+    , React.createElement('input', { type:'checkbox', checked: st === 'svolta', onChange: () => spunta(r), style:{width:18,height:18,marginTop:2,cursor:'pointer',accentColor:C.gold,flexShrink:0} })
+    , React.createElement('div', { style:{flex:1,minWidth:0,cursor:'pointer'}, onClick: () => setForm({ id:r.id, titolo:r.titolo, note:r.note||'', ricorrente:!!r.ricorrente, frequenza:r.frequenza||'mese', intervallo:r.intervallo||1, scadenza:(r.ricorrente && st==='svolta' ? r.scadenza_prec : r.scadenza)||'' }) }
+      , React.createElement('div', { style:{fontSize:13,fontWeight:500,color:st==='svolta'?C.textDim:C.text,textDecoration:st==='svolta'?'line-through':'none',wordBreak:'break-word'} }, r.titolo)
+      , React.createElement('div', { style:{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginTop:2,fontSize:11,color:colSt[st]} }
+        , r.ricorrente && React.createElement('span', { style:{background:C.goldBg,color:C.gold,border:`1px solid ${C.goldDim||C.border}`,borderRadius:10,padding:'0 7px',fontWeight:600} }, '🔁 ' + fmPromEtichettaFreq(r))
+        , st === 'scaduta'  && React.createElement('span', { style:{fontWeight:700} }, 'Scaduta il ' + fmPromFmtData(r.scadenza))
+        , st === 'oggi'     && React.createElement('span', { style:{fontWeight:700} }, 'Da fare oggi')
+        , st === 'prossima' && React.createElement('span', null, 'Scadenza ' + fmPromFmtData(r.scadenza))
+        , st === 'svolta'   && React.createElement('span', null, r.ricorrente ? 'Svolta · prossima ' + fmPromFmtData(r.scadenza) : 'Svolta' + (r.completata_il ? ' il ' + fmPromFmtData(r.completata_il) : ''))
+        , r.note && React.createElement('span', { style:{color:C.textDim} }, '· ' + r.note)))
+    , React.createElement('button', { onClick:()=>elimina(r), title:'Elimina', style:{background:'none',border:'none',cursor:'pointer',color:C.textDim,fontSize:16,lineHeight:1,padding:'2px 4px'} }, '×'));
+
+  const setF = (k, v) => setForm(f => ({ ...f, [k]: v }));
+  const modal = form && React.createElement(Modal, { title: form.id ? 'Modifica promemoria' : 'Nuovo promemoria', onClose: () => setForm(null),
+      footer: React.createElement('div', { style:{display:'flex',gap:8,justifyContent:'flex-end'} }
+        , React.createElement(Btn, { variant:'secondary', onClick:()=>setForm(null) }, 'Annulla')
+        , React.createElement(Btn, { onClick: salva }, 'Salva')) }
+    , React.createElement('div', { style:{display:'flex',flexDirection:'column',gap:14} }
+      , React.createElement(Field, { label:'Cosa fare', value:form.titolo, onChange:e=>setF('titolo',e.target.value), placeholder:'es. Calcolo pagamento maestri' })
+      , React.createElement(Field, { label:'Note (facoltative)', value:form.note, onChange:e=>setF('note',e.target.value) })
+      , React.createElement(Field, { label: form.ricorrente ? 'Prima scadenza' : 'Scadenza (facoltativa)', type:'date', value:form.scadenza, onChange:e=>setF('scadenza',e.target.value) })
+      , React.createElement('label', { style:{display:'flex',alignItems:'center',gap:8,fontSize:13,color:C.text,cursor:'pointer'} }
+        , React.createElement('input', { type:'checkbox', checked:!!form.ricorrente, onChange:e=>setF('ricorrente',e.target.checked), style:{width:18,height:18,accentColor:C.gold} })
+        , 'RICORRENTE')
+      , form.ricorrente && React.createElement('div', { style:{display:'flex',gap:10,alignItems:'flex-end'} }
+        , React.createElement('div', { style:{width:90} }, React.createElement(Field, { label:'Ogni', type:'number', value:form.intervallo, onChange:e=>setF('intervallo',e.target.value) }))
+        , React.createElement('div', { style:{flex:1} }, React.createElement(Sel, { label:'Periodo', value:form.frequenza, onChange:e=>setF('frequenza',e.target.value),
+            options:[{value:'giorno',label:'giorno/i'},{value:'settimana',label:'settimana/e'},{value:'mese',label:'mese/i'},{value:'anno',label:'anno/i'}] }))))
+  );
+
+  return React.createElement('div', { style:{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,overflow:'hidden'} }
+    , React.createElement('div', { style:{padding:'14px 18px',borderBottom:`1px solid ${C.border}`,display:'flex',alignItems:'center',gap:8} }
+      , React.createElement(Ic, { n:'flag', size:14, stroke:C.gold })
+      , React.createElement('span', { style:{fontSize:12,fontWeight:500,letterSpacing:'0.06em',textTransform:'uppercase',color:C.textMuted,flex:1} }, 'Promemoria admin')
+      , daFare.length > 0 && React.createElement('span', { style:{fontSize:11,fontWeight:700,color:'#fff',background:daFare.some(x=>x.st==='scaduta')?C.red:'#f59e0b',borderRadius:10,padding:'1px 8px'} }, daFare.length + ' da fare')
+      , React.createElement('button', { onClick:()=>setForm({ titolo:'', note:'', ricorrente:false, frequenza:'mese', intervallo:1, scadenza:'' }),
+          style:{padding:'5px 12px',borderRadius:8,border:`1px solid ${C.goldDim||C.border}`,background:C.goldBg,color:C.gold,cursor:'pointer',fontSize:12,fontWeight:600} }, '+ Aggiungi'))
+    , React.createElement('div', { style:{padding:'4px 16px 10px'} }
+      , loading ? React.createElement('div', { style:{padding:16,fontSize:12,color:C.textDim} }, '⏳ Caricamento…')
+        : errore ? React.createElement('div', { style:{padding:16,fontSize:12,color:C.red} }, errore)
+        : righe.length === 0 ? React.createElement('div', { style:{padding:16,fontSize:12,color:C.textDim} }, 'Nessun promemoria. Aggiungi ad es. «Calcolo pagamento maestri» ricorrente ogni mese.')
+        : [ ...daFare, ...inProg ].map(x => React.createElement(Riga, { key:x.r.id, r:x.r, st:x.st }))
+      , !loading && !errore && svolte.length > 0 && React.createElement('div', null
+        , React.createElement('button', { onClick:()=>setMostraSvolte(v=>!v), style:{background:'none',border:'none',cursor:'pointer',color:C.textMuted,fontSize:12,padding:'8px 4px'} }, (mostraSvolte?'▾':'▸') + ' Svolte (' + svolte.length + ')')
+        , mostraSvolte && svolte.map(x => React.createElement(Riga, { key:x.r.id, r:x.r, st:x.st }))))
+    , modal);
+};
+
 const DashboardView = ({ appUser, onNavigate, config:propConfig, setConfig:propSetConfig, anniScolastici:propAnni, setAnniScolastici:propSetAnni, students:propStudentsDash, entrate:propEntrateDash, spese:propSpeseDash, docenti:propDocentiDash, lessons:propLessonsDash, concerti:propConcertiDash, richieste:propRichieste, notifiche:propNotifiche, setNotifiche:propSetNotifiche, panels:propPanels, setPanels:propSetPanels, iscrizioniAnno:propIscrizioniAnnoDash, onQuickAction, temaAttivo, setTemaAttivoPreview, sfondoTeen, salvaTemaDispositivo }) => {
   const [selettoreTemaAperto, setSelettoreTemaAperto] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -3430,6 +3607,11 @@ const DashboardView = ({ appUser, onNavigate, config:propConfig, setConfig:propS
                   onNavigate,
                   onQuickAction,
                 })
+            )
+
+            /* ── Promemoria admin (solo ADMIN) ── */
+            , ruolo === "admin" && isVisible("promemoria") && React.createElement('div',{style:{...(window.__dash_panel_order__&&window.__dash_panel_order__('promemoria'))}}
+              , React.createElement(AdminPromemoriaCard, null)
             )
 
             /* Footer */

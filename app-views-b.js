@@ -4169,6 +4169,27 @@ function fmReminderWATipo(r) {
   return null;
 }
 
+// [FM-MSG-CITA] Citazione stile WhatsApp: nel testo del messaggio le prime righe che iniziano
+// con "▎" sono la citazione (1ª riga = autore, le successive = testo citato). Nessuna colonna
+// nuova: il formato resta leggibile anche su push e WhatsApp.
+const FM_CIT_MARK = '▎';
+function fmCitaCostruisci(nome, testo) {
+  const t = String(testo || '').replace(/\s+/g, ' ').trim();
+  const corto = t.length > 160 ? t.slice(0, 157) + '…' : t;
+  return FM_CIT_MARK + String(nome || 'Messaggio').replace(/\s+/g, ' ').trim() + '\n' + FM_CIT_MARK + corto + '\n\n';
+}
+function fmCitaSepara(testo) {
+  const raw = String(testo == null ? '' : testo);
+  if (!raw.startsWith(FM_CIT_MARK)) return { cit: null, corpo: raw };
+  const righe = raw.split('\n');
+  const citRighe = [];
+  let i = 0;
+  while (i < righe.length && righe[i].startsWith(FM_CIT_MARK)) { citRighe.push(righe[i].slice(FM_CIT_MARK.length)); i++; }
+  while (i < righe.length && righe[i].trim() === '') i++;
+  if (citRighe.length < 2) return { cit: null, corpo: raw };
+  return { cit: { nome: citRighe[0], testo: citRighe.slice(1).join('\n') }, corpo: righe.slice(i).join('\n') };
+}
+
 const MessaggiView = ({ appUser, ruolo, students, docenti, gruppi, courses, annoInizioAttivo }) => {
   // STILE CONVERSAZIONE: i messaggi sono raggruppati per interlocutore (thread).
   // Cliccando su una conversazione si apre lo storico completo (ricevuti + inviati)
@@ -4186,6 +4207,8 @@ const MessaggiView = ({ appUser, ruolo, students, docenti, gruppi, courses, anno
   const [rispWA,      setRispWA]      = useState(false);  // solo admin
   const [vediMembri,  setVediMembri]  = useState(false);  // elenco partecipanti (conversazioni di gruppo)
   const [reminderWA,  setReminderWA]  = useState([]);     // righe di whatsapp_log (reminder inviati) — solo admin
+  const [ricerca,     setRicerca]     = useState('');     // [FM-MSG-SEARCH] filtro per nome / nome gruppo / telefono
+  const [citando,     setCitando]     = useState(null);   // [FM-MSG-CITA] messaggio a cui si sta rispondendo {nome, testo}
   const isMobile = useIsMobile();
   const isAdmin  = ruolo === 'admin';
   const fondoRef = React.useRef(null);
@@ -4477,8 +4500,26 @@ const MessaggiView = ({ appUser, ruolo, students, docenti, gruppi, courses, anno
     }).sort((a,b) => String(b.ultimo.created_at||'').localeCompare(String(a.ultimo.created_at||'')));
   }, [tuttiMsg, myId, ruolo, students, docenti]);
 
-  const convFiltrate = canaleFiltro==='tutti' ? conversazioni
-    : conversazioni.filter(t => canaleFiltro==='whatsapp' ? t.haWA : t.haInterni);
+  // [FM-MSG-SEARCH] Ricerca per nome (persona o gruppo) e per numero di telefono.
+  // Il telefono si confronta solo sulle cifre (ignora spazi, +, 0039…); sotto le 3 cifre non filtra sul numero.
+  const _qTesto = _norm(ricerca);
+  const _qCifre = ricerca.replace(/\D/g, '').replace(/^00/, '');
+  const _telMatch = (tel) => {
+    if (_qCifre.length < 3) return false;
+    const n = _tel(tel);
+    return !!n && (n.includes(_qCifre) || (_qCifre.startsWith('39') && n.includes(_qCifre.slice(2))));
+  };
+  const _nomeMatch = (nome) => !!_qTesto && _norm(nome).includes(_qTesto);
+  const convMatchRicerca = (t) => {
+    if (!_qTesto && !_qCifre) return true;
+    if (_nomeMatch(t.nome)) return true;
+    if (t.anag && (_nomeMatch(t.anag.nome) || _telMatch(t.anag.telefono))) return true;
+    if (t.reply && _telMatch(t.reply.telefono)) return true;
+    if (t.gruppo && (t.membri || []).some(d => _nomeMatch(d.nome) || _telMatch(d.telefono))) return true;
+    return t.msgs.some(m => _telMatch(m.telefono) || _nomeMatch(m.mittente_nome) || _nomeMatch(m.destinatario_nome) || _nomeMatch(m.conversazione_nome));
+  };
+  const convFiltrate = (canaleFiltro==='tutti' ? conversazioni
+    : conversazioni.filter(t => canaleFiltro==='whatsapp' ? t.haWA : t.haInterni)).filter(convMatchRicerca);
   const aperta = apertaKey ? conversazioni.find(t => t.key === apertaKey) : null;
   const keyDelMsg = (m) => chiaveDi(m).key;
 
@@ -4504,6 +4545,7 @@ const MessaggiView = ({ appUser, ruolo, students, docenti, gruppi, courses, anno
   const apriConversazione = (key) => {
     setApertaKey(key);
     setRisposta('');
+    setCitando(null);
     const t = conversazioni.find(x => x.key === key);
     if (!t) return;
     setVediMembri(false);
@@ -4573,11 +4615,13 @@ const MessaggiView = ({ appUser, ruolo, students, docenti, gruppi, courses, anno
       const oggetto = oggettoRisposta(t);
       const invio_id = crypto.randomUUID();
       const conversazione = t.gruppo ? t.conversazione : undefined;
+      // [FM-MSG-CITA] se si sta rispondendo a un messaggio, la citazione precede il testo
+      const testoInvio = citando ? fmCitaCostruisci(citando.nome, citando.testo) + testo : testo;
 
       const res = await fetch('https://ocsxrjommtrjelnbihfr.supabase.co/functions/v1/send-message', {
         method:'POST',
         headers:{'Authorization':`Bearer ${token}`,'Content-Type':'application/json'},
-        body: JSON.stringify({ mittente_id, mittente_nome, mittente_ruolo, oggetto, testo, destinatari:destList, canali, conversazione, invio_id }),
+        body: JSON.stringify({ mittente_id, mittente_nome, mittente_ruolo, oggetto, testo: testoInvio, destinatari:destList, canali, conversazione, invio_id }),
       });
       const json = await res.json().catch(()=>({ok:false,error:'Risposta non valida'}));
       if (!res.ok || !json.ok) { alert('Errore: '+(json.error||`HTTP ${res.status}`)); setInvioRisp(false); return; }
@@ -4593,12 +4637,13 @@ const MessaggiView = ({ appUser, ruolo, students, docenti, gruppi, courses, anno
         return {
           id: crypto.randomUUID(), mittente_id, mittente_nome, mittente_ruolo,
           destinatario_id: r.destinatario_id !== undefined ? r.destinatario_id : dest.id, destinatario_nome: dest.nome, destinatario_ruolo: dest.ruolo,
-          oggetto, testo, letto:false, created_at:ora, canale:'interno',
+          oggetto, testo: testoInvio, letto:false, created_at:ora, canale:'interno',
           conversazione_id: convRisp ? convRisp.id : null, conversazione_nome: convRisp ? convRisp.nome : null, invio_id,
           inviato_push: esiti[i] ? !!r.push : canali.push, inviato_wa: usaWA ? !!r.wa : false, inviato_email:false
         };
       })]);
       setRisposta('');
+      setCitando(null);
     } catch(e) { alert('Errore invio: '+e.message); }
     setInvioRisp(false);
   };
@@ -4653,7 +4698,7 @@ const MessaggiView = ({ appUser, ruolo, students, docenti, gruppi, courses, anno
         )
         , React.createElement('div',{style:{display:'flex',alignItems:'center',gap:8,justifyContent:'space-between',marginTop:2}}
           , React.createElement('span',{style:{fontSize:12,color:t.nonLetti?C.text:C.textMuted,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',fontWeight:t.nonLetti?600:400}},
-              (mio ? 'Tu: ' : (t.gruppo && u.mittente_nome ? u.mittente_nome.split(' ')[0]+': ' : '')) + (u.testo || u.oggetto || ''))
+              (mio ? 'Tu: ' : (t.gruppo && u.mittente_nome ? u.mittente_nome.split(' ')[0]+': ' : '')) + (fmCitaSepara(u.testo).corpo || u.oggetto || ''))
           , t.nonLetti>0 && React.createElement('span',{style:{minWidth:18,height:18,borderRadius:9,background:C.teal,color:'#fff',fontSize:10,fontWeight:700,display:'flex',alignItems:'center',justifyContent:'center',padding:'0 5px',flexShrink:0}}, t.nonLetti)
         )
       )
@@ -4707,10 +4752,20 @@ const MessaggiView = ({ appUser, ruolo, students, docenti, gruppi, courses, anno
                   border: mio ? 'none' : `1px solid ${C.border}`, boxShadow:'0 1px 2px rgba(0,0,0,.06)'}}
                 , t.gruppo && !mio && React.createElement('div',{style:{fontSize:11,fontWeight:700,marginBottom:2,color:(RUOLO_COL[m.mittente_ruolo]||{c:C.teal}).c}}, m.mittente_nome || '—')
                 , !t.gruppo && mostraOgg && React.createElement('div',{style:{fontSize:11,fontWeight:700,marginBottom:3,opacity:mio?.9:1,color:mio?'#fff':C.teal}}, m.oggetto)
-                , !(m.media_path && /^(🎤 Messaggio vocale|🎵 Audio|📷 Foto|🎬 Video)$/.test(String(m.testo||''))) && React.createElement('div',{style:{fontSize:13,lineHeight:1.45,whiteSpace:'pre-wrap',wordBreak:'break-word'}}, m.testo)
+                , (() => {
+                    const { cit, corpo } = fmCitaSepara(m.testo);
+                    return [
+                      cit && React.createElement('div',{key:'cit',style:{borderLeft:`3px solid ${mio?'rgba(255,255,255,.75)':C.teal}`,background:mio?'rgba(255,255,255,.16)':C.tealBg,borderRadius:6,padding:'4px 8px',margin:'0 0 6px',fontSize:12,lineHeight:1.35}}
+                        , React.createElement('div',{style:{fontWeight:700,fontSize:11,color:mio?'#fff':C.teal}}, cit.nome)
+                        , React.createElement('div',{style:{opacity:.9,whiteSpace:'pre-wrap',wordBreak:'break-word',display:'-webkit-box',WebkitLineClamp:3,WebkitBoxOrient:'vertical',overflow:'hidden'}}, cit.testo)),
+                      !(m.media_path && /^(🎤 Messaggio vocale|🎵 Audio|📷 Foto|🎬 Video)$/.test(String(corpo||''))) && React.createElement('div',{key:'txt',style:{fontSize:13,lineHeight:1.45,whiteSpace:'pre-wrap',wordBreak:'break-word'}}, corpo),
+                    ];
+                  })()
                 , m.media_path && React.createElement(MediaWhatsApp,{path:m.media_path,tipo:m.media_tipo,nome:m.media_nome,mio})
                 , React.createElement('div',{style:{display:'flex',gap:6,alignItems:'center',justifyContent:'flex-end',marginTop:4,fontSize:10,color:mio?'rgba(255,255,255,.8)':C.textDim,flexWrap:'wrap'}}
                   , badgeCanale(m)
+                  , puoRisp && !m._reminder && React.createElement('button',{title:'Rispondi a questo messaggio',onClick:()=>setCitando({ nome: mio ? (m.mittente_nome || appUser?.nome || 'Tu') : (m.mittente_nome || t.nome), testo: fmCitaSepara(m.testo).corpo || m.oggetto || '' }),
+                      style:{background:'none',border:'none',cursor:'pointer',padding:'0 2px',fontSize:12,lineHeight:1,color:'inherit',opacity:.85}}, '↩ Rispondi')
                   , React.createElement('span',{title:fmtFull(m.created_at)}, fmtDate(m.created_at))
                   , mio && dest && t.gruppo && React.createElement('span',{title:'Letto da '+letti+' su '+dest.length+(letti?': '+dest.filter(x=>x.letto).map(x=>x.destinatario_nome).join(', '):'')}, (letti===dest.length?'✓✓':'✓')+' '+letti+'/'+dest.length)
                   , mio && !t.gruppo && m.destinatario_id && React.createElement('span',{title:m.letto?'Letto':'Non ancora letto'}, m.letto ? '✓✓' : '✓')
@@ -4729,6 +4784,12 @@ const MessaggiView = ({ appUser, ruolo, students, docenti, gruppi, courses, anno
                     t.gruppo ? '💬 Anche su WhatsApp (a chi ha il numero)' : '💬 Anche su WhatsApp')
                 , !t.reply.id && React.createElement('span',{style:{fontSize:11,color:C.textMuted}},'Non è un utente dell\'app: la risposta parte solo su WhatsApp')
               )
+            , citando && React.createElement('div',{style:{display:'flex',alignItems:'stretch',gap:8,marginBottom:8,background:C.tealBg,border:`1px solid ${C.tealBorder}`,borderRadius:10,padding:'6px 8px'}}
+                , React.createElement('div',{style:{width:3,borderRadius:2,background:C.teal,flexShrink:0}})
+                , React.createElement('div',{style:{flex:1,minWidth:0}}
+                    , React.createElement('div',{style:{fontSize:11,fontWeight:700,color:C.teal}}, 'Risposta a '+citando.nome)
+                    , React.createElement('div',{style:{fontSize:12,color:C.textMuted,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}, String(citando.testo||'').replace(/\s+/g,' ')))
+                , React.createElement('button',{onClick:()=>setCitando(null),title:'Annulla risposta',style:{background:'none',border:'none',cursor:'pointer',color:C.textMuted,fontSize:18,lineHeight:1,padding:'0 4px'}}, '×'))
             , React.createElement('div',{style:{display:'flex',gap:8,alignItems:'flex-end'}}
               , React.createElement('textarea',{value:risposta,onChange:e=>setRisposta(e.target.value),rows:1,
                   placeholder:'Rispondi a '+t.nome+'…',
@@ -4748,7 +4809,9 @@ const MessaggiView = ({ appUser, ruolo, students, docenti, gruppi, courses, anno
   };
 
   // ── Lista inviati (storico) ────────────────────────────────────────────────
-  const listaInviati = canaleFiltro==='tutti' ? inviatiTutti : inviatiTutti.filter(m => (m.canale||'interno')===canaleFiltro);
+  const listaInviati = (canaleFiltro==='tutti' ? inviatiTutti : inviatiTutti.filter(m => (m.canale||'interno')===canaleFiltro))
+    .filter(m => (!_qTesto && !_qCifre) || _nomeMatch(m.destinatario_nome) || _nomeMatch(m.conversazione_nome) || _telMatch(m.telefono)
+      || (m.destinatario_scheda_id && (() => { const a = trovaAnagrafica({ id:m.destinatario_scheda_id, nome:m.destinatario_nome, ruolo:m.destinatario_ruolo }); return !!a && _telMatch(a.telefono); })()));
   const _visti = {};
   const inviatiOrd = [...listaInviati].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')))
     .filter(m => {
@@ -4765,9 +4828,9 @@ const MessaggiView = ({ appUser, ruolo, students, docenti, gruppi, courses, anno
   const listaEl = loading
     ? React.createElement('div',{style:{textAlign:'center',padding:40,color:C.textDim}},'⏳ Caricamento...')
     : tab==='conversazioni'
-      ? (convFiltrate.length===0 ? vuoto('Nessuna conversazione')
+      ? (convFiltrate.length===0 ? vuoto(ricerca.trim() ? 'Nessuna conversazione trovata per «'+ricerca.trim()+'»' : 'Nessuna conversazione')
           : React.createElement('div',{style:{display:'flex',flexDirection:'column',gap:6}}, convFiltrate.map(RigaConv)))
-      : (inviatiOrd.length===0 ? vuoto('Nessun messaggio inviato')
+      : (inviatiOrd.length===0 ? vuoto(ricerca.trim() ? 'Nessun messaggio trovato per «'+ricerca.trim()+'»' : 'Nessun messaggio inviato')
           : React.createElement('div',{style:{display:'flex',flexDirection:'column',gap:6}}
               , inviatiOrd.map(m => React.createElement('div',{key:m.id,onClick:()=>{ setTab('conversazioni'); apriConversazione(keyDelMsg(m)); },
                   style:{background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:'10px 14px',cursor:'pointer'}}
@@ -4775,7 +4838,7 @@ const MessaggiView = ({ appUser, ruolo, students, docenti, gruppi, courses, anno
                     , React.createElement('span',{style:{fontSize:13,fontWeight:600,color:C.text,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}, m.conversazione_id ? ('👥 '+(m.conversazione_nome||'Gruppo')+' ('+m._n+')') : ('→ '+(m.destinatario_nome||m.destinatario_ruolo||'')))
                     , React.createElement('span',{style:{fontSize:11,color:C.textDim,whiteSpace:'nowrap'}}, fmtDate(m.created_at)))
                   , React.createElement('div',{style:{fontSize:12,fontWeight:500,color:C.text,marginTop:2}}, m.oggetto||'(senza oggetto)')
-                  , React.createElement('div',{style:{fontSize:12,color:C.textMuted,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}, m.testo)
+                  , React.createElement('div',{style:{fontSize:12,color:C.textMuted,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}, fmCitaSepara(m.testo).corpo)
                 ))));
 
   const splitDesktop = !isMobile && tab==='conversazioni';
@@ -4812,6 +4875,14 @@ const MessaggiView = ({ appUser, ruolo, students, docenti, gruppi, courses, anno
               , React.createElement('span',{style:{fontSize:11,background:tab===id?C.tealBg:C.bg,color:tab===id?C.teal:C.textDim,borderRadius:10,padding:'1px 7px',border:`1px solid ${tab===id?C.tealBorder:C.border}`}},cnt)
             )
           )
+      )
+      /* [FM-MSG-SEARCH] Ricerca per nome / gruppo / telefono */
+      , React.createElement('div', {style:{padding:'10px 20px 0',position:'relative'}}
+        , React.createElement('input', {type:'search', value:ricerca, onChange:e=>setRicerca(e.target.value),
+            placeholder:'🔍 Cerca per nome, gruppo o numero di telefono…',
+            style:{width:'100%',boxSizing:'border-box',padding:'9px 34px 9px 14px',borderRadius:20,border:`1px solid ${C.border}`,background:C.bg,color:C.text,fontSize:13,fontFamily:"'Open Sans',sans-serif",outline:'none'}})
+        , ricerca && React.createElement('button', {onClick:()=>setRicerca(''), title:'Cancella ricerca',
+            style:{position:'absolute',right:28,top:'50%',transform:'translateY(-50%)',marginTop:5,background:'none',border:'none',cursor:'pointer',color:C.textMuted,fontSize:18,lineHeight:1}}, '×')
       )
       /* Filtro canale */
       , React.createElement('div', {style:{display:'flex',gap:6,padding:'8px 20px 12px',overflowX:'auto',whiteSpace:'nowrap'}}
