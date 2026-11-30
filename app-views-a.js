@@ -1424,7 +1424,8 @@ const EventoForm = ({ initial, students, brani:_braniEv, docenti:_docentiEv, onS
 };
 
 // ─── DETTAGLIO EVENTO ─────────────────────────────────────────────────────────
-const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: studentsTab, docenti: docentiTab, courses: coursesTab }) => {
+// [FM-DOCENTE-CONCERTI-RO] readOnly=true (docente): scaletta visibile ma non modificabile
+const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: studentsTab, docenti: docentiTab, courses: coursesTab, readOnly }) => {
   // Restituisce il testo performer con corso accoppiato a ciascun nome:
   // "Mario Rossi - Pianoforte, Luigi Bianchi - Chitarra"
   const getPerformerConCorso = React.useCallback((nomePerformer) => {
@@ -1557,7 +1558,7 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
   const [overIdx, setOverIdx] = React.useState(null);
   const resetDrag = () => { setDragIdx(null); setOverIdx(null); };
   const dropOn = (to) => {
-    if (dragIdx === null || to === dragIdx) { resetDrag(); return; }
+    if (readOnly || dragIdx === null || to === dragIdx) { resetDrag(); return; }
     const s = [...items];
     const mosso = s.splice(dragIdx, 1)[0];
     s.splice(to, 0, mosso);
@@ -1575,6 +1576,7 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
   }, [evento.id, JSON.stringify(evento.scaletta||[])]); // [FM-SCALETTA-SYNC] si riallinea se la scaletta cambia dall'esterno
 
   const save = (newItems) => {
+    if (readOnly) return;
     setItems(newItems);
     if (onUpdate) onUpdate({...evento, scaletta: newItems});
   };
@@ -1671,12 +1673,12 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
         items.length > 0 ? items.length+' brani in scaletta' : 'Scaletta vuota'
       ),
       React.createElement('div', {style:{display:'flex',gap:8,flexWrap:'wrap'}},
-        React.createElement('button', {onClick:importaDaProgramma,
+        !readOnly && React.createElement('button', {onClick:importaDaProgramma,
           style:{fontSize:12,padding:'6px 12px',borderRadius:7,border:'1px solid '+C.border,
             background:C.bg,color:C.textMuted,cursor:'pointer'}},
           autoItems.length > 0 ? '➕ Aggiungi da programma ('+autoItems.length+')' : '➕ Aggiungi da programma'
         ),
-        React.createElement('button', {onClick:()=>setShowAdd(v=>!v),
+        !readOnly && React.createElement('button', {onClick:()=>setShowAdd(v=>!v),
           style:{fontSize:12,padding:'6px 12px',borderRadius:7,
             border:'1px solid '+C.goldDim,background:C.goldBg,color:C.gold,cursor:'pointer'}},
           showAdd ? '✕ Annulla' : '+ Aggiungi brano'
@@ -1690,7 +1692,7 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     ),
 
     /* ── form aggiungi brano ── */
-    showAdd && React.createElement('div', {style:{background:C.surface,border:'1px solid '+C.goldDim,borderRadius:10,padding:16,marginBottom:14,display:'flex',flexDirection:'column',gap:10}},
+    showAdd && !readOnly && React.createElement('div', {style:{background:C.surface,border:'1px solid '+C.goldDim,borderRadius:10,padding:16,marginBottom:14,display:'flex',flexDirection:'column',gap:10}},
       React.createElement('div', {style:{fontSize:11,color:C.gold,fontWeight:600,letterSpacing:'.06em',textTransform:'uppercase',marginBottom:2}}, 'Aggiungi brano alla scaletta'),
       React.createElement('div', {style:{display:'flex',gap:8,flexWrap:'wrap'}},
         React.createElement('div', {style:{flex:'2 1 200px'}},
@@ -1745,7 +1747,8 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
       React.createElement(Ic,{n:'music',size:32,stroke:C.textDim}),
       React.createElement('p', {style:{marginTop:12,fontSize:14,fontWeight:500}}, 'Nessun brano in scaletta'),
       React.createElement('p', {style:{fontSize:12,marginTop:6,color:C.textDim}},
-        autoItems.length > 0
+        readOnly ? 'La scaletta non è ancora stata definita'
+        : autoItems.length > 0
           ? 'Clicca "Importa da programma" per caricare i brani del programma'
           : 'Usa "+ Aggiungi brano" per inserire i brani manualmente'
       )
@@ -1756,7 +1759,7 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
       items.map(function(item, idx) {
         var _isOver = dragIdx !== null && overIdx === idx && dragIdx !== idx;
         return React.createElement('div', {key:String(idx)+item.brano,
-          draggable: editingNoteIdx !== idx,
+          draggable: !readOnly && editingNoteIdx !== idx,
           onDragStart: function(e){
             setDragIdx(idx);
             e.dataTransfer.effectAllowed = 'move';
@@ -1775,12 +1778,12 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
             border:'1px solid '+(_isOver ? C.gold : C.border),
             boxShadow:_isOver ? ('0 0 0 2px '+C.gold) : 'none',
             opacity: dragIdx === idx ? 0.4 : 1,
-            cursor: editingNoteIdx === idx ? 'default' : 'grab',
+            cursor: (readOnly || editingNoteIdx === idx) ? 'default' : 'grab',
             borderRadius:10,padding:'11px 13px',
             transition:'background .1s'}},
 
           /* maniglia di trascinamento */
-          React.createElement('span', {title:'Trascina per spostare',
+          !readOnly && React.createElement('span', {title:'Trascina per spostare',
             style:{color:C.textDim,fontSize:15,lineHeight:1,flexShrink:0,userSelect:'none',marginRight:-2}}, '⠿'),
 
           /* numero */
@@ -1796,7 +1799,8 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
               getPerformerConCorso(item.performer)
             ),
             /* Nota: editabile inline al click, altrimenti mostrata come testo */
-            editingNoteIdx === idx
+            readOnly ? (item.note ? React.createElement('div', {style:{fontSize:11,color:C.gold,marginTop:3}}, item.note) : null)
+            : editingNoteIdx === idx
               ? React.createElement('input', {
                   autoFocus: true,
                   value: noteTemp,
@@ -1815,7 +1819,7 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
           ),
 
           /* bottoni */
-          React.createElement('div', {style:{display:'flex',gap:3,flexShrink:0}},
+          !readOnly && React.createElement('div', {style:{display:'flex',gap:3,flexShrink:0}},
             React.createElement('button', {
               onClick: function(e){ e.preventDefault(); moveUp(idx); },
               disabled: idx===0, title:'Sposta su',
@@ -2170,6 +2174,11 @@ const EventoDetail = ({ evento: eventoRaw, students, docenti:docentiED, courses:
     {id:"brani",   label:"Scaletta",     icon:"music"},
     {id:"lista",   label:"Lista brani",  icon:"music"},
     {id:"report",  label:"Report",       icon:"chart"},
+  ] : ruoloED === "docente" ? [
+    // [FM-DOCENTE-CONCERTI-RO] docente: Lista brani (modificabile) + Scaletta e Partecipanti in SOLA LETTURA
+    {id:"lista",   label:"Lista brani",  icon:"music"},
+    {id:"brani",   label:"Scaletta",     icon:"music"},
+    {id:"partec",  label:"Partecipanti", icon:"users"},
   ] : [
     {id:"lista",   label:"Lista brani",  icon:"music"},
   ];
@@ -2311,7 +2320,7 @@ const EventoDetail = ({ evento: eventoRaw, students, docenti:docentiED, courses:
               ? React.createElement('div', {style:{textAlign:"center",padding:"56px 0",color:C.textDim}}
                   , React.createElement(Ic,{n:"users",size:36,stroke:C.textDim})
                   , React.createElement('p',{style:{marginTop:12,fontSize:13}}, "Nessun partecipante")
-                  , React.createElement('p',{style:{fontSize:11,marginTop:4}}, "Modifica l'evento per aggiungere allievi")
+                  , isAdminED && React.createElement('p',{style:{fontSize:11,marginTop:4}}, "Modifica l'evento per aggiungere allievi")
                 )
               : React.createElement('div', {style:{display:"flex",flexDirection:"column",gap:8}}
                   , lista.map((p,i)=>
@@ -2558,7 +2567,7 @@ const EventoDetail = ({ evento: eventoRaw, students, docenti:docentiED, courses:
         )
 
         /* SCALETTA */
-        , tab==="brani" && React.createElement(ScalettaTab, { evento: evento, onUpdate: onUpdate, brani: braniCatalog, students: students, docenti: docentiED, courses: coursesED })
+        , tab==="brani" && React.createElement(ScalettaTab, { evento: evento, onUpdate: onUpdate, brani: braniCatalog, students: students, docenti: docentiED, courses: coursesED, readOnly: !isAdminED })
         /* LISTA BRANI */
         , tab==="lista" && React.createElement(ListaBraniTab, { evento: evento, canEdit: canEditLista, onSaveLista: onUpdateLista || onUpdate, brani: braniCatalog })
 
