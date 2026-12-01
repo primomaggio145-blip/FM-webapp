@@ -1110,6 +1110,36 @@
         if (e) { fail(`Errore lettura ${t}:`, e.message); hasErrors = true; }
       });
 
+      // [FM-LEZIONI-ANNO-ATTIVO] La query iniziale prende solo gli ultimi 60 giorni: le lezioni dei
+      // mesi precedenti dell'anno scolastico ATTIVO (es. settembre, a dicembre) restavano fuori e
+      // non comparivano in Docenti → Compensi (né in altre viste) finché non si passava dal
+      // Calendario. Allineato a __FM_FORCE_REFRESH__ (app-root.js), che include già l'anno attivo
+      // dal 1° settembre: qui si recuperano le lezioni dal 1° settembre alla soglia, a pagine da
+      // 1000 righe (limite di default di Supabase).
+      let lezioniBoot = sL || [];
+      try {
+        const _annoAttBoot = (sANNI || []).find(r => r.attivo === true);
+        if (_annoAttBoot && _annoAttBoot.anno_inizio && !e4) {
+          const _inizioAnnoBoot = `${_annoAttBoot.anno_inizio}-09-01`;
+          if (_inizioAnnoBoot < sogliaISO) {
+            const _extraL = [];
+            const _PAGE = 1000;
+            for (let _from = 0; ; _from += _PAGE) {
+              const { data: _pg, error: _ePg } = await sb.from('lezioni').select('*')
+                .gte('data', _inizioAnnoBoot).lt('data', sogliaISO)
+                .order('data', { ascending: false }).order('id', { ascending: true })
+                .range(_from, _from + _PAGE - 1);
+              if (_ePg) { warn('lezioni anno attivo (mesi precedenti):', _ePg.message); break; }
+              _extraL.push(...(_pg || []));
+              if (!_pg || _pg.length < _PAGE) break;
+            }
+            const _idsBoot = new Set(lezioniBoot.map(r => r.id));
+            lezioniBoot = [...lezioniBoot, ..._extraL.filter(r => !_idsBoot.has(r.id))];
+            log(`Lezioni anno attivo ${_annoAttBoot.anno_inizio}/${Number(_annoAttBoot.anno_inizio) + 1} (dal 1° settembre): +${_extraL.length}`);
+          }
+        }
+      } catch(e) { warn('lezioni anno attivo (mesi precedenti):', e); }
+
       // Converti array di righe sito_config in oggetto config
       const configFromDB = {};
       (sCFG || []).forEach(r => {
@@ -1193,7 +1223,7 @@
         students: (sS || []).map(adaptStudente),
         docenti:  (sD || []).map(adaptDocente),
         courses:  (sC || []).map(adaptCorso),
-        lessons:  dedupeById((sL || []).map(r => adaptLezione(r, sAL || []))),
+        lessons:  dedupeById((lezioniBoot || []).map(r => adaptLezione(r, sAL || []))),
         brani:    (sB || []).map(adaptBrano),
         spese:    (sP || []).map(adaptSpesa),
         entrate:  (sQ || []).map(adaptQuota),
