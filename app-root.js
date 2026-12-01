@@ -1,6 +1,9 @@
 (function() {
   try {
 var _jsxFileName = ""; function _nullishCoalesce(lhs, rhsFn) { if (lhs != null) { return lhs; } else { return rhsFn(); } } function _optionalChain(ops) { let lastAccessLHS = undefined; let value = ops[0]; let i = 1; while (i < ops.length) { const op = ops[i]; const fn = ops[i + 1]; i += 2; if ((op === 'optionalAccess' || op === 'optionalCall') && value == null) { return undefined; } if (op === 'access' || op === 'optionalAccess') { lastAccessLHS = value; value = fn(value); } else if (op === 'call' || op === 'optionalCall') { value = fn((...args) => value.call(lastAccessLHS, ...args)); lastAccessLHS = undefined; } } return value; }// React hooks are available globally via window.React when loaded via CDN
+// [FM-FETCH-ALL] lettura completa (a pagine) di una tabella Supabase: vedi fetchAllRows in fm_sync.js.
+// Fallback alla query semplice se fm_sync non l'avesse esposta.
+const fmFetchAll = (t, ap, sel) => (window.__FM_FETCH_ALL__ ? window.__FM_FETCH_ALL__(t, ap, sel) : ap(window.supabaseClient.from(t).select(sel || '*')));
 // Deduplica un array di lezioni per id, mantenendo l'ultima occorrenza.
 // Rete di sicurezza contro doppioni visivi causati da race tra sync debounced e realtime.
 function dedupeLessonsById(arr) {
@@ -467,14 +470,14 @@ function App() {
           { data: sAL }, { data: sSALA }, { data: sCFG }, { data: sANNI },
           { data: sISCR }, { data: sCP },
         ] = await Promise.all([
-          sb.from('studenti').select('*').order('nome'),
+          fmFetchAll('studenti', q => q.order('nome')),
           sb.from('docenti').select('*').order('nome'),
           sb.from('corsi').select('*, corsi_docenti(docente_id)').order('nome'),
-          sb.from('brani').select('*').order('titolo'),
-          sb.from('spese').select('*').order('data', { ascending: false }),
-          sb.from('quote').select('*').order('anno').order('mese'),
+          fmFetchAll('brani', q => q.order('titolo')),
+          fmFetchAll('spese', q => q.order('data', { ascending: false })),
+          fmFetchAll('quote', q => q.order('anno').order('mese')),
           sb.from('concerti').select('*').order('data', { ascending: false }),
-          sb.from('allegati').select('*').order('created_at', { ascending: false }),
+          fmFetchAll('allegati', q => q.order('created_at', { ascending: false })),
           sb.from('prenotazioni_sala').select('*').order('data').order('ora_inizio'),
           sb.from('sito_config').select('*'),
           sb.from('anni_scolastici').select('*').order('anno_inizio', { ascending: false }),
@@ -510,8 +513,8 @@ function App() {
             const _inizioAnno = `${_annoAtt.anno_inizio}-09-01`;
             if (_inizioAnno < _sogliaISO) _sogliaISO = _inizioAnno;
           }
-          const { data: sLAll, error: eLAll } = await sb.from('lezioni').select('*')
-            .gte('data', _sogliaISO).order('data', { ascending: false });
+          const { data: sLAll, error: eLAll } = await fmFetchAll('lezioni', q => q
+            .gte('data', _sogliaISO).order('data', { ascending: false }));
           if (eLAll) console.warn('[FM] refresh lezioni completo:', eLAll.message);
           allFetchedL = sLAll || [];
           // Base sostituita per intero: niente lezioni "di un altro utente" rimaste in memoria
@@ -520,8 +523,8 @@ function App() {
           console.log(`[FM] Lezioni ricaricate per intero (utente ${_uidAttuale === 'anon' ? 'anonimo' : 'autenticato'}, dal ${_sogliaISO}): ${allFetchedL.length}`);
         } else {
           const [{ data: sLToday }, { data: sLRecent }] = await Promise.all([
-            sb.from('lezioni').select('*').eq('data', todayISO),
-            sb.from('lezioni').select('*').gt('updated_at', threshold24h).neq('data', todayISO),
+            fmFetchAll('lezioni', q => q.eq('data', todayISO)),
+            fmFetchAll('lezioni', q => q.gt('updated_at', threshold24h).neq('data', todayISO)),
           ]);
           allFetchedL = [...(sLToday||[]), ...(sLRecent||[])];
           const fetchedIds  = new Set(allFetchedL.map(r => r.id));
@@ -723,8 +726,8 @@ function App() {
         // 1. Lezioni di OGGI + lezioni modificate di recente (nuove ricorrenti, nuove prove, modifiche stato)
         //    Due query leggere invece di scaricare tutto il DB
         const [{ data: sLToday }, { data: sLRecent }] = await Promise.all([
-          sb.from('lezioni').select('*').eq('data', todayISO),
-          sb.from('lezioni').select('*').gt('updated_at', recentThreshold).neq('data', todayISO),
+          fmFetchAll('lezioni', q => q.eq('data', todayISO)),
+          fmFetchAll('lezioni', q => q.gt('updated_at', recentThreshold).neq('data', todayISO)),
         ]);
 
         const allFetched = [...(sLToday||[]), ...(sLRecent||[])];

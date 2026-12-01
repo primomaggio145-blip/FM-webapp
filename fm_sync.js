@@ -16,6 +16,32 @@
   const warn = (...a) => console.warn('%c[FM]', 'color:#c9a84c;font-weight:700;font-size:12px', ...a);
   const fail = (...a) => console.error('%c[FM] ⚠️', 'color:#8c1818;font-weight:700;font-size:12px', ...a);
 
+  // [FM-FETCH-ALL] PostgREST/Supabase restituisce al massimo ~1000 righe per richiesta (senza errore):
+  // le tabelle grandi (lezioni, quote, spese, allegati, studenti, brani) venivano TRONCATE in silenzio.
+  // fetchAllRows legge a pagine finché non ha TUTTE le righe: usa il conteggio esatto restituito dal
+  // server e avanza di quante righe riceve davvero (robusto anche se il limite del server è diverso
+  // da 1000). Ordina sempre anche per id, così la paginazione è stabile.
+  //   table  : nome tabella · apply: q => q.eq(...).order(...) (filtri/ordinamenti) · selectStr: default '*'
+  //   ritorna { data, error } come una query normale.
+  const FETCH_PAGE = 1000;
+  async function fetchAllRows(table, apply, selectStr) {
+    const sbx = window.supabaseClient;
+    const out = [];
+    let total = null;
+    for (let guard = 0; guard < 500; guard++) {
+      let q = sbx.from(table).select(selectStr || '*', { count: 'exact' });
+      if (apply) q = apply(q);
+      const { data, error, count } = await q.order('id', { ascending: true }).range(out.length, out.length + FETCH_PAGE - 1);
+      if (error) return { data: null, error };
+      if (total == null && typeof count === 'number') total = count;
+      if (!data || !data.length) break;
+      out.push(...data);
+      if (total != null && out.length >= total) break;
+    }
+    return { data: out, error: null };
+  }
+  window.__FM_FETCH_ALL__ = fetchAllRows;
+
   // ─── Stato ──────────────────────────────────────────────────────────────────
   let _prev       = {};         // snapshot dati al momento dell'ultimo sync
   let _ready      = false;      // true dopo che React ha ricevuto i dati Supabase
@@ -1076,16 +1102,16 @@
         { data: sCP, error: e14 },
         { data: sGR, error: e15 },
       ] = await Promise.all([
-        sb.from('studenti').select('*').order('nome'),
+        fetchAllRows('studenti', q => q.order('nome')),
         sb.from('docenti').select('*').order('nome'),
         sb.from('corsi').select('*, corsi_docenti(docente_id)').order('nome'),
         // Lezioni: solo ultimi 60 giorni + future (non lo storico completo)
-        sb.from('lezioni').select('*').gte('data', sogliaISO).order('data', { ascending: false }),
-        sb.from('brani').select('*').order('titolo'),
-        sb.from('spese').select('*').order('data', { ascending: false }),
-        sb.from('quote').select('*').order('anno').order('mese'),
+        fetchAllRows('lezioni', q => q.gte('data', sogliaISO).order('data', { ascending: false })),
+        fetchAllRows('brani', q => q.order('titolo')),
+        fetchAllRows('spese', q => q.order('data', { ascending: false })),
+        fetchAllRows('quote', q => q.order('anno').order('mese')),
         sb.from('concerti').select('*').order('data', { ascending: false }),
-        sb.from('allegati').select('*').order('created_at', { ascending: false }),
+        fetchAllRows('allegati', q => q.order('created_at', { ascending: false })),
         sb.from('sito_config').select('*'),
         sb.from('prenotazioni_sala').select('*').order('data').order('ora_inizio'),
         sb.from('anni_scolastici').select('*').order('anno_inizio', { ascending: false }),
@@ -1110,32 +1136,24 @@
         if (e) { fail(`Errore lettura ${t}:`, e.message); hasErrors = true; }
       });
 
-      // [FM-LEZIONI-ANNO-ATTIVO] La query iniziale prende solo gli ultimi 60 giorni: le lezioni dei
-      // mesi precedenti dell'anno scolastico ATTIVO (es. settembre, a dicembre) restavano fuori e
-      // non comparivano in Docenti → Compensi (né in altre viste) finché non si passava dal
-      // Calendario. Allineato a __FM_FORCE_REFRESH__ (app-root.js), che include già l'anno attivo
-      // dal 1° settembre: qui si recuperano le lezioni dal 1° settembre alla soglia, a pagine da
-      // 1000 righe (limite di default di Supabase).
+      // [FM-LEZIONI-ANNO-ATTIVO] La query iniziale copre solo gli ultimi 60 giorni: le lezioni dei mesi
+      // precedenti dell'anno scolastico ATTIVO (es. settembre, a dicembre) restavano fuori e non
+      // comparivano in Docenti → Compensi (né in altre viste) finché non si passava dal Calendario.
+      // Allineato a __FM_FORCE_REFRESH__ (app-root.js), che include già l'anno attivo dal 1° settembre.
       let lezioniBoot = sL || [];
       try {
         const _annoAttBoot = (sANNI || []).find(r => r.attivo === true);
         if (_annoAttBoot && _annoAttBoot.anno_inizio && !e4) {
           const _inizioAnnoBoot = `${_annoAttBoot.anno_inizio}-09-01`;
           if (_inizioAnnoBoot < sogliaISO) {
-            const _extraL = [];
-            const _PAGE = 1000;
-            for (let _from = 0; ; _from += _PAGE) {
-              const { data: _pg, error: _ePg } = await sb.from('lezioni').select('*')
-                .gte('data', _inizioAnnoBoot).lt('data', sogliaISO)
-                .order('data', { ascending: false }).order('id', { ascending: true })
-                .range(_from, _from + _PAGE - 1);
-              if (_ePg) { warn('lezioni anno attivo (mesi precedenti):', _ePg.message); break; }
-              _extraL.push(...(_pg || []));
-              if (!_pg || _pg.length < _PAGE) break;
+            const { data: _extraL, error: _eExtra } = await fetchAllRows('lezioni', q => q
+              .gte('data', _inizioAnnoBoot).lt('data', sogliaISO).order('data', { ascending: false }));
+            if (_eExtra) { warn('lezioni anno attivo (mesi precedenti):', _eExtra.message); }
+            else {
+              const _idsBoot = new Set(lezioniBoot.map(r => r.id));
+              lezioniBoot = [...lezioniBoot, ..._extraL.filter(r => !_idsBoot.has(r.id))];
+              log(`Lezioni anno attivo ${_annoAttBoot.anno_inizio}/${Number(_annoAttBoot.anno_inizio) + 1} (dal 1° settembre): +${_extraL.length}`);
             }
-            const _idsBoot = new Set(lezioniBoot.map(r => r.id));
-            lezioniBoot = [...lezioniBoot, ..._extraL.filter(r => !_idsBoot.has(r.id))];
-            log(`Lezioni anno attivo ${_annoAttBoot.anno_inizio}/${Number(_annoAttBoot.anno_inizio) + 1} (dal 1° settembre): +${_extraL.length}`);
           }
         }
       } catch(e) { warn('lezioni anno attivo (mesi precedenti):', e); }
@@ -1329,8 +1347,8 @@
               const todayISO = new Date().toISOString().split('T')[0];
               const recentThreshold = new Date(Date.now() - 5 * 60 * 1000).toISOString();
               const [{ data: dToday }, { data: dRecent }] = await Promise.all([
-                sb.from('lezioni').select('*').eq('data', todayISO),
-                sb.from('lezioni').select('*').gt('updated_at', recentThreshold).neq('data', todayISO),
+                fetchAllRows('lezioni', q => q.eq('data', todayISO)),
+                fetchAllRows('lezioni', q => q.gt('updated_at', recentThreshold).neq('data', todayISO)),
               ]);
               const allFetched = [...(dToday||[]), ...(dRecent||[])];
               // Guard: se una lezione è stata scritta LOCALMENTE negli ultimi secondi, non fidarsi
@@ -1354,7 +1372,7 @@
             const asc = (t !== 'spese');
             // Per corsi: include il join con corsi_docenti per preservare l'assegnazione docenti
             const selectStr = t === 'corsi' ? '*, corsi_docenti(docente_id)' : '*';
-            const { data, error } = await sb.from(t).select(selectStr).order(o, { ascending: asc });
+            const { data, error } = await fetchAllRows(t, q => q.order(o, { ascending: asc }), selectStr);
             if (error) { warn('realtime', t, error.message); return; }
             // Stessa protezione già usata per le lezioni: esclude righe scritte da NOI
             // negli ultimissimi secondi (possibile lettura racy) mantenendo la versione
@@ -1442,9 +1460,9 @@
     try {
       const dataInizio = `${annoInizio}-09-01`;
       const dataFine   = `${Number(annoInizio) + 1}-08-31`;
-      const { data, error } = await sb.from('lezioni').select('*')
+      const { data, error } = await fetchAllRows('lezioni', q => q
         .gte('data', dataInizio).lte('data', dataFine)
-        .order('data', { ascending: true });
+        .order('data', { ascending: true }));
       if (error) { warn('load lezioni anno', error.message); return null; }
       const adapted = dedupeById((data || []).map(r => adaptLezione(r, [])));
       _prev.lessons = adapted;
