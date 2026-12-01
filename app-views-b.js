@@ -1342,6 +1342,22 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
   const compSel = compensazioneMese(selected, selMese.m, selMese.y, allieviCompSel);
   const nettoSel = stipSel - compSel.totale;
   const lezSelAll = tutteLezioniMese(selected, selMese.m, selMese.y);
+  // [FM-LEZ-PAGATE-ALLIEVO] Conteggio delle lezioni PAGATE al docente (stesse di lezSel: presente/assente/recupero,
+  // prove escluse) nel mese selezionato, raggruppate per allievo.
+  const lezPagatePerAllievo = (() => {
+    const mp = new Map();
+    lezSel.forEach(l => {
+      const nome = (l.student || l.courseId || '—');
+      const key = (l.studentId != null && l.studentId !== '') ? 'id:' + String(l.studentId) : 'nm:' + String(nome).trim().toLowerCase();
+      if (!mp.has(key)) mp.set(key, { key, nome, tot: 0, presente: 0, assente: 0, recupero: 0 });
+      const r = mp.get(key);
+      r.tot++;
+      if (l.attendance === 'presente') r.presente++;
+      else if (l.attendance === 'assente') r.assente++;
+      else if (l.attendance === 'recupero') r.recupero++;
+    });
+    return [...mp.values()].sort((a, b) => b.tot - a.tot || String(a.nome).localeCompare(String(b.nome), 'it'));
+  })();
 
   // andamento anno scolastico (tutte le lezioni per il grafico)
   const andamento = MESI_AS.map(x => {
@@ -1886,6 +1902,34 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
                   )
                 )
               ))
+            )
+          )
+          /* [FM-LEZ-PAGATE-ALLIEVO] Lezioni pagate nel mese, raggruppate per allievo */
+          , React.createElement('div', { style: {background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,overflow:"hidden",marginBottom:16} }
+            , React.createElement('div', { style: {padding:"14px 20px",borderBottom:`1px solid ${C.border}`,display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap"} }
+              , React.createElement('span', { style: {fontSize:12,color:C.textMuted,letterSpacing:"0.07em",textTransform:"uppercase"} }, "Lezioni pagate per allievo — ", MESI_LABEL_L[selMese.m-1], " ", selMese.y)
+              , React.createElement('span', { style: {fontSize:12,color:C.textMuted} }, lezPagatePerAllievo.length, lezPagatePerAllievo.length===1?" allievo · ":" allievi · ", lezSel.length, lezSel.length===1?" lezione":" lezioni")
+            )
+            , lezPagatePerAllievo.length===0 ? (
+              React.createElement('div', { style: {textAlign:"center",padding:"24px 0",color:C.textDim,fontSize:13} }, "Nessuna lezione pagata questo mese")
+            ) : React.createElement('div', null
+              , lezPagatePerAllievo.map((r,i) => (
+                React.createElement('div', { key: r.key, style: {display:"grid",gridTemplateColumns:"1fr auto auto",gap:14,alignItems:"center",padding:"10px 20px",borderBottom:`1px solid ${C.border}`} }
+                  , React.createElement('div', null
+                    , React.createElement('div', { style: {fontSize:13,fontWeight:500} }, r.nome)
+                    , React.createElement('div', { style: {fontSize:11,color:C.textDim,marginTop:2} }
+                      , [r.presente?`${r.presente} presenti`:null, r.assente?`${r.assente} assenti`:null, r.recupero?`${r.recupero} recuperi`:null].filter(Boolean).join(" · ")
+                    )
+                  )
+                  , React.createElement('div', { style: {fontFamily:"'Oswald',sans-serif",fontSize:18,fontWeight:600,color:selected.colore||C.gold,minWidth:28,textAlign:"right"}, title: "Lezioni pagate" }, r.tot)
+                  , React.createElement('div', { style: {fontSize:13,fontWeight:600,color:C.green,minWidth:60,textAlign:"right"} }, "€", (r.tot*(Number(selected.tariffaOra)||0)).toLocaleString("it-IT"))
+                )
+              ))
+              , React.createElement('div', { style: {display:"grid",gridTemplateColumns:"1fr auto auto",gap:14,alignItems:"center",padding:"10px 20px",background:C.bg} }
+                , React.createElement('div', { style: {fontSize:12,fontWeight:700,color:C.textMuted,textTransform:"uppercase",letterSpacing:"0.07em"} }, "Totale")
+                , React.createElement('div', { style: {fontFamily:"'Oswald',sans-serif",fontSize:18,fontWeight:600,minWidth:28,textAlign:"right"} }, lezSel.length)
+                , React.createElement('div', { style: {fontSize:13,fontWeight:700,color:C.green,minWidth:60,textAlign:"right"} }, "€", stipLezSel.toLocaleString("it-IT"))
+              )
             )
           )
           /* Altre competenze registrate nel mese selezionato (spese collegate al docente, es. rimborsi/bonus) */

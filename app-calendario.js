@@ -11531,11 +11531,16 @@ const LezioniAdminView = ({ lessons, onEditLesson, onDeleteLesson }) => {
   const [laDocente,  setLaDocente]  = useState('');
   const [laAllievo,  setLaAllievo]  = useState('');
   const [laPresenza, setLaPresenza] = useState('');
+  const [laMese,     setLaMese]     = useState(''); // [FM-ELENCO-FILTRO-MESE] formato YYYY-MM
   const [confirmDel, setConfirmDel] = useState(null);
   const [sortKeyLA, sortDirLA, handleSortLA, sortFnLA] = useSortable("date", "desc");
   const docenteOptsA = [...new Set((lessons||[]).map(l=>l.teacher).filter(Boolean))].sort();
   const allievoOptsA = [...new Set((lessons||[]).map(l=>l.student).filter(Boolean))].sort();
+  // [FM-ELENCO-FILTRO-MESE] mesi presenti nelle lezioni (più recente per primo)
+  const meseOptsA = [...new Set((lessons||[]).map(l=>(l.date||'').slice(0,7)).filter(m=>/^\d{4}-\d{2}$/.test(m)))].sort().reverse();
+  const meseLblA = (ym) => { const [y,m]=ym.split('-'); return ['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'][Number(m)-1]+' '+y; };
   const laFiltered = (lessons||[]).filter(l =>
+    (!laMese     || (l.date||'').slice(0,7)===laMese) &&
     (!laDocente  || l.teacher===laDocente) &&
     (!laAllievo  || l.student===laAllievo) &&
     (!laPresenza || (laPresenza==='in_recupero' ? l.inRecupero : l.attendance===laPresenza)) &&
@@ -11565,6 +11570,11 @@ const LezioniAdminView = ({ lessons, onEditLesson, onDeleteLesson }) => {
     , React.createElement('div',{style:{display:'flex',gap:8,marginBottom:14,flexWrap:'wrap'}}
       , React.createElement('input',{type:'text',placeholder:'Cerca allievo, docente, argomento...',value:laSearch,onChange:e=>setLaSearch(e.target.value),
         style:{padding:'8px 12px',borderRadius:8,border:`1px solid ${C.border}`,background:C.surface,color:C.text,fontSize:13,fontFamily:"'Open Sans',sans-serif",minWidth:200}})
+      , React.createElement('select',{value:laMese,onChange:e=>setLaMese(e.target.value),
+        style:{padding:'8px 12px',borderRadius:8,border:`1px solid ${C.border}`,background:C.surface,color:laMese?C.text:C.textMuted,fontSize:12,fontFamily:"'Open Sans',sans-serif"}}
+        , React.createElement('option',{value:''},'Tutti i mesi')
+        , meseOptsA.map(m=>React.createElement('option',{key:m,value:m},meseLblA(m)))
+      )
       , React.createElement('select',{value:laDocente,onChange:e=>setLaDocente(e.target.value),
         style:{padding:'8px 12px',borderRadius:8,border:`1px solid ${C.border}`,background:C.surface,color:laDocente?C.text:C.textMuted,fontSize:12,fontFamily:"'Open Sans',sans-serif"}}
         , React.createElement('option',{value:''},'Tutti i docenti')
