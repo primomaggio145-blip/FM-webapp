@@ -4667,7 +4667,7 @@ const MessaggiView = ({ appUser, ruolo, students, docenti, gruppi, courses, anno
     const testo = risposta.trim();
     if (!t || !t.reply || (!testo && !allegato) || invioRisp) return;
     const usaWA = isAdmin && rispWA && telValido(t.reply.telefono);
-    if (allegato && (t.gruppo || !usaWA)) { alert('Gli allegati si possono inviare solo su WhatsApp a un singolo contatto con numero valido.'); return; }
+    if (allegato && !usaWA) { alert('Gli allegati partono solo su WhatsApp: attiva "Anche su WhatsApp" (serve almeno un numero valido).'); return; }
     if (!t.reply.id && !usaWA) { alert('Impossibile rispondere: destinatario non collegato a un utente dell\'app.'); return; }
     setInvioRisp(true);
     try {
@@ -4701,7 +4701,6 @@ const MessaggiView = ({ appUser, ruolo, students, docenti, gruppi, courses, anno
       // 2) la Edge Function send-whatsapp-media lo invia su WhatsApp e salva il messaggio in chat
       // (stessi campi media_* usati per gli allegati ricevuti, così compare nella conversazione).
       if (allegato) {
-        const dest = destList[0];
         const nomePulito = String(allegato.nome).replace(/[^\w.\-]+/g, '_').slice(-80) || 'allegato';
         const path = `out/${mittente_id}/${Date.now()}_${nomePulito}`;
         let caricato = false;
@@ -4709,26 +4708,42 @@ const MessaggiView = ({ appUser, ruolo, students, docenti, gruppi, courses, anno
           const up = await sb.storage.from('whatsapp-media').upload(path, allegato.file, { contentType: allegato.tipo, upsert: false });
           if (up.error) throw new Error('Caricamento del file non riuscito: ' + up.error.message);
           caricato = true;
+          // [FM-MSG-ALLEGATI-WA-GRUPPO] stesso file per tutti i destinatari: contatto singolo = 1, chat di gruppo = tutti i partecipanti
+          const destAll = destList.map(d => ({ id: d.id, nome: d.nome, ruolo: d.ruolo, telefono: d.telefono }));
           const resM = await fetch('https://ocsxrjommtrjelnbihfr.supabase.co/functions/v1/send-whatsapp-media', {
             method:'POST',
             headers:{'Authorization':`Bearer ${token}`,'Content-Type':'application/json'},
             body: JSON.stringify({
               mittente_id, mittente_nome, mittente_ruolo, oggetto, testo: testoInvio, invio_id,
-              destinatario: { id: dest.id, nome: dest.nome, ruolo: dest.ruolo, telefono: dest.telefono },
+              destinatari: destAll,
+              conversazione: conversazione ? { id: conversazione.id, nome: conversazione.nome } : undefined,
               allegato: { path, tipo: allegato.tipo, nome: allegato.nome, size: allegato.size },
             }),
           });
           const jm = await resM.json().catch(()=>({ok:false,error:'Risposta non valida'}));
-          if (!resM.ok || !jm.ok) throw new Error(jm.error || `HTTP ${resM.status}`);
-          const riga = jm.messaggio || {
-            id: crypto.randomUUID(), mittente_id, mittente_nome, mittente_ruolo,
-            destinatario_id: dest.id, destinatario_nome: dest.nome, destinatario_ruolo: dest.ruolo,
-            oggetto, testo: testoInvio || (allegato.kind==='audio' ? '🎵 Audio' : '📄 Documento'), letto:false, created_at:new Date().toISOString(), canale:'interno',
-            invio_id, inviato_push:false, inviato_wa:true, inviato_email:false,
-            media_path: path, media_tipo: allegato.tipo, media_nome: allegato.nome,
-          };
-          setMessaggi(p => p.some(x => x.id === riga.id) ? p : [...p, riga]);
-          if (jm.avviso) alert('⚠️ ' + jm.avviso);
+          const esitiM = Array.isArray(jm.results) ? jm.results : [];
+          if (!resM.ok || !jm.ok) {
+            const dettaglio = (t.gruppo && esitiM.length) ? '\n\n' + esitiM.slice(0, 10).map(r => '• ' + (r.destinatario || '—') + ': ' + (r.wa_errore || 'errore')).join('\n') + (esitiM.length > 10 ? '\n• …' : '') : '';
+            throw new Error((jm.error || `HTTP ${resM.status}`) + dettaglio);
+          }
+          let righe = Array.isArray(jm.messaggi) ? jm.messaggi : (jm.messaggio ? [jm.messaggio] : []);
+          if (!righe.length) {
+            // la funzione non ha restituito le righe salvate: riga locale per chi ha ricevuto l'allegato
+            righe = destList.filter((d, i) => !esitiM.length || (esitiM[i] && esitiM[i].wa)).map(dest => ({
+              id: crypto.randomUUID(), mittente_id, mittente_nome, mittente_ruolo,
+              destinatario_id: dest.id, destinatario_nome: dest.nome, destinatario_ruolo: dest.ruolo,
+              oggetto, testo: testoInvio || (allegato.kind==='audio' ? '🎵 Audio' : '📄 Documento'), letto:false, created_at:new Date().toISOString(), canale:'interno',
+              conversazione_id: conversazione ? conversazione.id : null, conversazione_nome: conversazione ? conversazione.nome : null,
+              invio_id, inviato_push:false, inviato_wa:true, inviato_email:false,
+              media_path: path, media_tipo: allegato.tipo, media_nome: allegato.nome,
+            }));
+          }
+          setMessaggi(p => { const ids = new Set(p.map(x => x.id)); return [...p, ...righe.filter(r => !ids.has(r.id))]; });
+          const note = [];
+          const falliti = esitiM.filter(r => r && !r.wa);
+          if (falliti.length) note.push('Allegato NON consegnato a ' + falliti.length + ' su ' + esitiM.length + ':\n' + falliti.slice(0, 15).map(r => '• ' + (r.destinatario || '—') + ': ' + (r.wa_errore || 'errore')).join('\n') + (falliti.length > 15 ? '\n• …' : ''));
+          if (jm.avviso) note.push(jm.avviso);
+          if (note.length) alert('⚠️ ' + note.join('\n\n'));
           setRisposta(''); setCitando(null); setAllegato(null);
         } catch(e) {
           if (caricato) { try { await sb.storage.from('whatsapp-media').remove([path]); } catch(_) {} }
@@ -4832,6 +4847,11 @@ const MessaggiView = ({ appUser, ruolo, students, docenti, gruppi, courses, anno
     // [FM-MSG-ALLEGATI-WA] WhatsApp accetta allegati "liberi" solo entro 24 ore dall'ultimo messaggio ricevuto dal contatto
     const _ultimoInWA = (t.vista || []).filter(m => isIn(m) && m.canale === 'whatsapp').reduce((mx, m) => Math.max(mx, new Date(m.created_at).getTime() || 0), 0);
     const finestraWA = _ultimoInWA > 0 && (Date.now() - _ultimoInWA) < 24*3600*1000;
+    // [FM-MSG-ALLEGATI-WA-GRUPPO] chat di gruppo: partecipanti con numero valido e, tra loro, chi ha scritto su WhatsApp nelle ultime 24 ore
+    const _membriWA = t.gruppo ? (t.membri || []).filter(d => telValido(d.telefono)) : [];
+    const _membriSenzaNum = t.gruppo ? (t.membri || []).filter(d => !telValido(d.telefono)) : [];
+    const _membriAperti = _membriWA.filter(d => messaggi.some(m => isIn(m) && m.canale === 'whatsapp' && (Date.now() - new Date(m.created_at).getTime()) < 24*3600*1000
+      && ((m.mittente_id && String(m.mittente_id) === String(d.id)) || _telUguali(m.telefono, d.telefono))));
     let oggPrec = null;
     return React.createElement('div',{style:{display:'flex',flexDirection:'column',height:'100%',minHeight:0,background:C.bg}}
       /* Intestazione */
@@ -4912,9 +4932,11 @@ const MessaggiView = ({ appUser, ruolo, students, docenti, gruppi, courses, anno
                     , React.createElement('span',{style:{fontSize:18}}, allegato.kind==='audio'?'🎵':'📄')
                     , React.createElement('div',{style:{flex:1,minWidth:0}}
                         , React.createElement('div',{style:{fontSize:12,fontWeight:600,color:'#128c4a',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}, allegato.nome)
-                        , React.createElement('div',{style:{fontSize:11,color:C.textMuted}}, (allegato.kind==='audio'?'Audio':'PDF')+' · '+fmtDimensione(allegato.size)+' · parte solo su WhatsApp'))
+                        , React.createElement('div',{style:{fontSize:11,color:C.textMuted}}, (allegato.kind==='audio'?'Audio':'PDF')+' · '+fmtDimensione(allegato.size)+' · '+(t.gruppo ? 'parte solo su WhatsApp, a '+_membriWA.length+' partecipant'+(_membriWA.length===1?'e':'i')+' con numero' : 'parte solo su WhatsApp')))
                     , React.createElement('button',{onClick:()=>setAllegato(null),title:'Rimuovi allegato',style:{background:'none',border:'none',cursor:'pointer',color:C.textMuted,fontSize:18,lineHeight:1,padding:'0 4px'}}, '×'))
-                , !finestraWA && React.createElement('div',{style:{fontSize:11,color:C.red,marginTop:4,lineHeight:1.4}}, '⚠️ Questo contatto non ti ha scritto su WhatsApp nelle ultime 24 ore: WhatsApp potrebbe rifiutare l\'allegato (è consentito solo entro 24 ore da un suo messaggio).'))
+                , !t.gruppo && !finestraWA && React.createElement('div',{style:{fontSize:11,color:C.red,marginTop:4,lineHeight:1.4}}, '⚠️ Questo contatto non ti ha scritto su WhatsApp nelle ultime 24 ore: WhatsApp potrebbe rifiutare l\'allegato (è consentito solo entro 24 ore da un suo messaggio).')
+                , t.gruppo && _membriAperti.length < _membriWA.length && React.createElement('div',{style:{fontSize:11,color:C.red,marginTop:4,lineHeight:1.4}}, '⚠️ Su WhatsApp la finestra di 24 ore è aperta per '+_membriAperti.length+' di '+_membriWA.length+' partecipanti con numero: gli altri potrebbero non ricevere l\'allegato (è consentito solo entro 24 ore da un loro messaggio).')
+                , t.gruppo && _membriSenzaNum.length > 0 && React.createElement('div',{style:{fontSize:11,color:C.textMuted,marginTop:4,lineHeight:1.4}}, 'Senza numero valido, non riceveranno l\'allegato: '+_membriSenzaNum.map(d=>d.nome).join(', ')+'.'))
             , citando && React.createElement('div',{style:{display:'flex',alignItems:'stretch',gap:8,marginBottom:8,background:C.tealBg,border:`1px solid ${C.tealBorder}`,borderRadius:10,padding:'6px 8px'}}
                 , React.createElement('div',{style:{width:3,borderRadius:2,background:C.teal,flexShrink:0}})
                 , React.createElement('div',{style:{flex:1,minWidth:0}}
@@ -4922,9 +4944,9 @@ const MessaggiView = ({ appUser, ruolo, students, docenti, gruppi, courses, anno
                     , React.createElement('div',{style:{fontSize:12,color:C.textMuted,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}, String(citando.testo||'').replace(/\s+/g,' ')))
                 , React.createElement('button',{onClick:()=>setCitando(null),title:'Annulla risposta',style:{background:'none',border:'none',cursor:'pointer',color:C.textMuted,fontSize:18,lineHeight:1,padding:'0 4px'}}, '×'))
             , React.createElement('div',{style:{display:'flex',gap:8,alignItems:'flex-end'}}
-              , telOk && !t.gruppo && React.createElement('input',{ref:fileAllegatoRef,type:'file',onChange:scegliAllegato,style:{display:'none'},
+              , telOk && React.createElement('input',{ref:fileAllegatoRef,type:'file',onChange:scegliAllegato,style:{display:'none'},
                   accept:'.pdf,application/pdf,.mp3,.m4a,.aac,.amr,.ogg,.opus,audio/mpeg,audio/mp4,audio/aac,audio/amr,audio/ogg'})
-              , telOk && !t.gruppo && React.createElement('button',{onClick:()=>fileAllegatoRef.current && fileAllegatoRef.current.click(),disabled:invioRisp,title:'Allega PDF o audio (WhatsApp)',
+              , telOk && React.createElement('button',{onClick:()=>fileAllegatoRef.current && fileAllegatoRef.current.click(),disabled:invioRisp,title:'Allega PDF o audio (WhatsApp)',
                   style:{width:40,height:40,borderRadius:'50%',border:`1px solid ${allegato?'#25d366':C.border}`,flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center',background:allegato?'#e9fbf0':C.bg,cursor:invioRisp?'not-allowed':'pointer'}}
                 , React.createElement(Ic,{n:'paperclip',size:16,stroke:allegato?'#128c4a':C.textMuted}))
               , React.createElement('textarea',{value:risposta,onChange:e=>setRisposta(e.target.value),rows:1,
