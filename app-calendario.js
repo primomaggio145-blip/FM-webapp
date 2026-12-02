@@ -1406,7 +1406,7 @@ const LessonLog = ({ lessons:_lessonsRaw, studentId, onAddLesson }) => {
 // ════════════════════════════════════════════════════════════════════════════════
 // SCHEDA DETTAGLIO
 // ════════════════════════════════════════════════════════════════════════════════
-const StudentDetail = ({ student, courses, lessons:_lessonsRaw, entrate:_allEntrateRaw, setEntrate, annoInizioAttivo, onEdit, onDelete, onBack, onAddLesson, onUpdateStudent, config:propConfig, setConfig:propSetConfig, userRuolo:_sdRuolo, gruppi:_gruppiSD, setLessons:_setLessonsSD, iscrizioniAnno:_iscrizioniSD, anniScolastici:_anniScolasticiSD, initialTab:_initialTabSD }) => {
+const StudentDetail = ({ student, students:_studentsSD, courses, lessons:_lessonsRaw, entrate:_allEntrateRaw, setEntrate, annoInizioAttivo, onEdit, onDelete, onBack, onAddLesson, onUpdateStudent, config:propConfig, setConfig:propSetConfig, userRuolo:_sdRuolo, gruppi:_gruppiSD, setLessons:_setLessonsSD, iscrizioniAnno:_iscrizioniSD, anniScolastici:_anniScolasticiSD, initialTab:_initialTabSD }) => {
   const isMobile = useIsMobile();
   const sdRuolo = _sdRuolo || "admin"; // admin | docente | allievo
   const lessons = _lessonsRaw || [];
@@ -1445,6 +1445,10 @@ const StudentDetail = ({ student, courses, lessons:_lessonsRaw, entrate:_allEntr
   const [showLezForm, setShowLezForm] = useState(false);
   const [lezForm, setLezForm]   = useState({ date: new Date().toISOString().split("T")[0], topic:"", attendance:"presente", notes:"" });
   const [ricevutaEnt, setRicevutaEnt] = useState(null);
+  // [FM-REGISTRA-PAGAMENTO-MODALE] entrata aperta nel modale "Modifica pagamento" (dopo la registrazione
+  // o dal pulsante matita) + flag: true se appena registrata (alla chiusura si mostra la ricevuta).
+  const [editEntrata, setEditEntrata] = useState(null);
+  const [editEntrataNuova, setEditEntrataNuova] = useState(false);
   const [showRecuperoModal, setShowRecuperoModal] = useState(false);
   const [recuperoForm, setRecuperoForm] = useState({ date:"", note:"", lezId:null, lezInfo:null, slotSel:null, ora:"" });
   // Log promemoria WhatsApp per questo allievo (tab "Reminders WA", solo admin)
@@ -1774,10 +1778,58 @@ const StudentDetail = ({ student, courses, lessons:_lessonsRaw, entrate:_allEntr
     setEntrate(p=>[...p,newE]);
     // Incrementa progressivo ricevute nella config
     salvaContatoreRicevute(propConfig, propSetConfig, y, progressivo + 1);
-    // Mostra anteprima ricevuta
-    setRicevutaEnt(newE);
+    // [FM-REGISTRA-PAGAMENTO-MODALE] Il pagamento è registrato: apre il modale quote (in modifica) con i
+    // dati inseriti, così si può correggere subito importo, metodo, data, mese, n° ricevuta... se sbagliati.
+    // La ricevuta viene mostrata alla chiusura del modale.
+    setEditEntrataNuova(true);
+    setEditEntrata(newE);
   };
   const eliminaPagamento = (id) => setEntrate(p=>p.filter(e=>e.id!==id));
+
+  // [FM-REGISTRA-PAGAMENTO-MODALE] Salvataggio del modale "Modifica pagamento": stessa logica di
+  // handleEditQ della Contabilità (gestione n° ricevuta, contatore, rinomina ricevuta multi-voce).
+  const salvaModificaEntrata = async d => {
+    const originale = allEntrate.find(x=>x.id===d.id) || editEntrata;
+    const anno = d.anno || (originale && originale.anno) || new Date().getFullYear();
+    const dataPagamento = d.data || d.dataPagamento || (originale && originale.dataPagamento) || '';
+    const avevaRicevuta = !!(originale && !originale.noRicevuta && originale.numRicevuta);
+    const { numRicevutaManuale: _numMan, ...dPulito } = d;
+    const numManuale = (_numMan || '').trim();
+    const numOriginale = (originale && originale.numRicevuta) || '';
+    let numRicevuta = numOriginale;
+    if (d.noRicevuta) {
+      numRicevuta = '';
+    } else if (numManuale) {
+      numRicevuta = numManuale;
+      const pm = parseNumRicevuta(numManuale);
+      if (pm) {
+        const cfgAnno = Number(((propConfig && propConfig.contatoriRicevute) || {})[String(pm.anno)] || 0);
+        const minimo = Math.max(maxNumRicevuta(allEntrate.filter(x=>x.id!==d.id), pm.anno), pm.n) + 1;
+        if (cfgAnno < minimo) await salvaContatoreRicevute(propConfig, propSetConfig, pm.anno, minimo);
+      }
+    } else if (!avevaRicevuta) {
+      const progressivo = prossimoNumeroRicevuta(allEntrate, anno, propConfig);
+      numRicevuta = formatNumRicevuta(progressivo, anno);
+      await salvaContatoreRicevute(propConfig, propSetConfig, anno, progressivo + 1);
+    }
+    const rinominaGruppo = avevaRicevuta && numRicevuta && numOriginale && numRicevuta !== numOriginale;
+    const aggiornata = { ...(originale || {}), ...dPulito, numRicevuta, noRicevuta: d.noRicevuta||false, dataPagamento };
+    setEntrate(p=>p.map(x=>{
+      if (x.id===d.id) return {...x,...dPulito, numRicevuta, noRicevuta: d.noRicevuta||false, dataPagamento};
+      if (rinominaGruppo && x.numRicevuta===numOriginale && !x.noRicevuta) return {...x, numRicevuta};
+      return x;
+    }));
+    const eraNuova = editEntrataNuova;
+    setEditEntrata(null); setEditEntrataNuova(false);
+    if (eraNuova && !aggiornata.noRicevuta) setRicevutaEnt(aggiornata);
+  };
+  // Chiusura senza salvare: il pagamento resta com'è stato registrato; se era appena registrato
+  // si mostra comunque l'anteprima ricevuta (come faceva prima il pulsante).
+  const chiudiEditEntrata = () => {
+    const eraNuova = editEntrataNuova; const e = editEntrata;
+    setEditEntrata(null); setEditEntrataNuova(false);
+    if (eraNuova && e && !e.noRicevuta) setRicevutaEnt(allEntrate.find(x=>x.id===e.id) || e);
+  };
 
   const TABS = [
     {id:"info",       label:"Informazioni", icon:"user"},
@@ -2359,6 +2411,12 @@ const StudentDetail = ({ student, courses, lessons:_lessonsRaw, entrate:_allEntr
                             onMouseLeave: ev=>{ev.currentTarget.style.background=C.goldBg;ev.currentTarget.style.color=C.gold;}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 3590}}
                             , React.createElement(Ic, { n: "receipt", size: 12, stroke: "currentColor", __self: this, __source: {fileName: _jsxFileName, lineNumber: 3595}}), "Ricevuta"
                           )
+                          , sdRuolo !== "allievo" && React.createElement('button', { onClick: ()=>{ setEditEntrataNuova(false); setEditEntrata(e); }, title: "Modifica pagamento",
+                            style: {background:"none",border:"none",cursor:"pointer",color:C.textMuted,padding:4,display:"flex",borderRadius:6},
+                            onMouseEnter: ev=>ev.currentTarget.style.color=C.gold,
+                            onMouseLeave: ev=>ev.currentTarget.style.color=C.textMuted}
+                            , React.createElement(Ic, { n: "edit", size: 14, stroke: "currentColor" })
+                          )
                           , React.createElement('button', { onClick: ()=>eliminaPagamento(e.id),
                             style: {background:"none",border:"none",cursor:"pointer",color:C.textMuted,padding:4,display:"flex",borderRadius:6},
                             onMouseEnter: ev=>ev.currentTarget.style.color=C.red,
@@ -2533,6 +2591,17 @@ const StudentDetail = ({ student, courses, lessons:_lessonsRaw, entrate:_allEntr
                 )
           )
         )
+      )
+      /* [FM-REGISTRA-PAGAMENTO-MODALE] modale quote in modifica (dopo "Registra pagamento" o dalla matita) */
+      , editEntrata && sdRuolo !== "allievo" && React.createElement(Modal, { title: editEntrataNuova ? "Pagamento registrato — verifica e modifica" : "Modifica pagamento", onClose: chiudiEditEntrata, wide: true }
+        , React.createElement(EntrataForm, {
+            students: (_studentsSD && _studentsSD.length) ? _studentsSD : [student],
+            initial: editEntrata,
+            onSave: salvaModificaEntrata,
+            onClose: chiudiEditEntrata,
+            config: config,
+            entrateTutte: allEntrate,
+            modoModifica: true })
       )
       , ricevutaEnt && (
         React.createElement(RicevutaModal, {
@@ -4704,6 +4773,7 @@ const AllieviView = ({ students:propStudents, setStudents:propSetStudents, cours
         , view==="detail" && selected && (
           React.createElement(StudentDetail, {
             student: students.find(s=>s.id===selected.id)||selected,
+            students: students,
             courses: courses,
             lessons: lessons,
             entrate: _ruoloAV==="docente" ? [] : entrate,
