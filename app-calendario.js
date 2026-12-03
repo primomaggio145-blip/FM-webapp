@@ -7397,6 +7397,21 @@ const LessonForm = ({ initial, duplicata, onSave, onClose, repertorio:_repertori
                               , STATI_BRANO.map(s=>React.createElement('option',{key:s.id,value:s.id},s.label))
                             )
                           )
+                          /* [FM-BRANO-MANUALI-CHIP] file della versione scelta (spartiti/allegati) e manuali collegati: link diretti */
+                          , (() => {
+                              const _vSelLF = versioni[statoB.versioneIdx] || versioni[0] || {};
+                              const _fileLF = [...(_vSelLF.spartiti||[]), ...(_vSelLF.allegati||[])];
+                              const _manLF = b.manuali || [];
+                              if (_fileLF.length === 0 && _manLF.length === 0) return null;
+                              return React.createElement('div', { style:{display:'flex', flexWrap:'wrap', gap:6, marginTop:4} }
+                                , _fileLF.map((fi,fii) => React.createElement('a', { key: fi.id||fii, href: fi.fileUrl, target:'_blank', rel:'noopener noreferrer',
+                                    style:{fontSize:12, color:C.text, display:'flex', alignItems:'center', gap:6, padding:'5px 8px',
+                                      background:C.bg, borderRadius:6, border:`1px solid ${C.border}`, textDecoration:'none'} }
+                                    , React.createElement(Ic, { n:'paperclip', size:11, stroke:C.textMuted })
+                                    , fi.fileName || 'Allegato'))
+                                , _manLF.length > 0 && React.createElement(BranoManualiChips, { value: _manLF })
+                              );
+                            })()
                           , React.createElement('div',{style:{display:'flex',gap:10,marginTop:6}}
                             , React.createElement('button',{
                                 onClick:()=>setEditingVersioneFor({branoId:id, versioneIdx:null}),
@@ -8467,13 +8482,15 @@ const LessonDetailModal = ({ lesson:_lessonRawLDM, lessons:_lessonsLDM, prevLess
                         },
                       })
                     )
-                    , _file.length > 0 && React.createElement('div', { style: {display:"flex", flexWrap:"wrap", gap:6, marginTop:8, paddingTop:8, borderTop:`1px solid ${typeBd}`} }
+                    , (_file.length > 0 || (b.manuali||[]).length > 0) && React.createElement('div', { style: {display:"flex", flexWrap:"wrap", gap:6, marginTop:8, paddingTop:8, borderTop:`1px solid ${typeBd}`} }
                       , _file.map((fi,fii) => React.createElement('a', { key: fi.id||fii, href: fi.fileUrl, target: "_blank", rel: "noopener noreferrer",
                           style: {fontSize:12, color:C.text, display:"flex", alignItems:"center", gap:6, padding:"5px 8px",
                             background:C.bg, borderRadius:6, border:`1px solid ${C.border}`, textDecoration:"none"} }
                           , React.createElement(Ic, { n: "paperclip", size: 11, stroke: C.textMuted })
                           , fi.fileName || "Allegato"
                         ))
+                      /* [FM-BRANO-MANUALI-CHIP] manuali collegati al brano: link diretto, come uno spartito */
+                      , (b.manuali||[]).length > 0 && React.createElement(BranoManualiChips, { value: b.manuali })
                     )
                   )
                 );
@@ -18166,15 +18183,17 @@ const AllievoBraniView = ({allievo,allievoId,brani,allStudents,lessons,onBack})=
                       , React.createElement('span', { style: {fontSize:11,color:C.textDim} }, (lessons||[]).filter(l=>_lezioneDellAllievo(l)&&(l.repertorioIds||[]).includes(b.id)).length, " lez." )
                     )
                   )
-                  , (_link.length>0 || _file.length>0) && React.createElement('div', { style: {display:"flex",flexDirection:"column",gap:6,borderTop:`1px solid ${C.border}`,paddingTop:10} }
+                  , (_link.length>0 || _file.length>0 || (b.manuali||[]).length>0) && React.createElement('div', { style: {display:"flex",flexDirection:"column",gap:6,borderTop:`1px solid ${C.border}`,paddingTop:10} }
                     , _link.map((l,li)=>React.createElement('a',{key:'l'+li,href:l.url,target:'_blank',rel:'noopener noreferrer',
                         style:{fontSize:12,color:C.blue,display:'flex',alignItems:'center',gap:6}},
                         React.createElement(Ic,{n:'link',size:11,stroke:C.blue}),l.label||l.url))
-                    , _file.length>0 && React.createElement('div',{style:{display:'flex',flexWrap:'wrap',gap:6}}
+                    , (_file.length>0 || (b.manuali||[]).length>0) && React.createElement('div',{style:{display:'flex',flexWrap:'wrap',gap:6}}
                       , _file.map((fi,fii)=>React.createElement('a',{key:fi.id||fii,href:fi.fileUrl,target:'_blank',rel:'noopener noreferrer',
                           style:{fontSize:12,color:C.text,display:'flex',alignItems:'center',gap:6,padding:'5px 8px',
                             background:C.bg,borderRadius:6,border:`1px solid ${C.border}`}},
                           React.createElement(Ic,{n:'paperclip',size:11,stroke:C.textMuted}),fi.fileName))
+                      /* [FM-BRANO-MANUALI-CHIP] manuali collegati al brano */
+                      , (b.manuali||[]).length>0 && React.createElement(BranoManualiChips,{value:b.manuali})
                     )
                   )
                 )

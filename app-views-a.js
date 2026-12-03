@@ -106,6 +106,48 @@ const BranoManualiEditor = ({ value, onChange }) => {
   );
 };
 
+// [FM-BRANO-MANUALI-CHIP] Biblioteca "fresca" condivisa: più chip montati insieme (un brano per riga) fanno UNA sola richiesta
+const fmCaricaBibliotecaFresca = () => {
+  if (FM_BIBLIOTECA_CACHE.fresh) return FM_BIBLIOTECA_CACHE.fresh;
+  FM_BIBLIOTECA_CACHE.fresh = fmCaricaBiblioteca(true).then(r => { setTimeout(() => { FM_BIBLIOTECA_CACHE.fresh = null; }, 4000); return r; });
+  return FM_BIBLIOTECA_CACHE.fresh;
+};
+// Manuali del brano come "chip" cliccabili, con lo stesso aspetto degli spartiti/allegati: sono pensati per stare
+// nella stessa riga di file del brano (scheda lezione, form lezione, elenco brani dell'allievo). Il click apre
+// direttamente il file del manuale (se è un PDF e c'è la pagina indicata, alla pagina giusta).
+// Da usare solo se il brano ha manuali (altrimenti non montare il componente: carica la Biblioteca).
+const BranoManualiChips = ({ value }) => {
+  const lista = Array.isArray(value) ? value : [];
+  const [biblioteca, setBiblioteca] = useState(FM_BIBLIOTECA_CACHE.rows || []);
+  React.useEffect(() => {
+    let vivo = true;
+    fmCaricaBibliotecaFresca().then(r => { if (vivo) setBiblioteca(r); });
+    return () => { vivo = false; };
+  }, []);
+  if (lista.length === 0) return null;
+  return React.createElement(React.Fragment, null
+    , lista.map((r, i) => {
+        const live = biblioteca.find(b => String(b.id) === String(r.manualeId));
+        // Biblioteca letta ma manuale assente → eliminato; Biblioteca vuota/illeggibile → uso lo snapshot salvato nel brano
+        const eliminato = !live && biblioteca.length > 0;
+        const nome = (live && live.titolo) || r.titolo || 'Manuale';
+        const url = eliminato ? null : fmUrlRiferimento(live ? live.file_url : r.fileUrl, r.pagina, live && live.file_type, live && live.file_name);
+        const dettaglio = fmEtichettaRiferimento(r);
+        const stile = { fontSize:12, color:url ? C.text : C.textMuted, display:'flex', alignItems:'center', gap:6, padding:'5px 8px', background:C.bg, borderRadius:6, border:`1px solid ${C.border}`, textDecoration:'none' };
+        const contenuto = [
+          React.createElement(Ic, { key:'i', n:'courses', size:11, stroke:url ? C.teal : C.textMuted }),
+          React.createElement('span', { key:'t' }
+            , '📖 ' + nome
+            , dettaglio && React.createElement('span', { style:{ color:C.textMuted } }, '  ·  ' + dettaglio)
+            , eliminato && React.createElement('span', { style:{ color:C.red, fontSize:11 } }, '  (non più in Biblioteca)')),
+        ];
+        return url
+          ? React.createElement('a', { key:r.id || i, href:url, target:'_blank', rel:'noopener noreferrer', title:'Apri il manuale', style:stile }, contenuto)
+          : React.createElement('span', { key:r.id || i, style:stile }, contenuto);
+      })
+  );
+};
+
 // Elenco in sola lettura (schede di dettaglio): link diretti ai manuali, alla pagina indicata
 const BranoManualiLinks = ({ value, titolo }) => {
   const lista = Array.isArray(value) ? value : [];
