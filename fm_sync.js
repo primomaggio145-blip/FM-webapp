@@ -236,6 +236,8 @@
       agevolazione: r.agevolazione || null,
       importoPieno: r.importo_pieno != null ? parseFloat(r.importo_pieno) : null,
       motivoAgevolazione: r.motivo_agevolazione || '',
+      // [FM-ORD-QUOTE] momento di inserimento del record (ordinamento "record più/meno recente"); mai riscritto sul DB
+      createdAt: r.created_at || '',
     };
   }
   function adaptSpesa(r) {

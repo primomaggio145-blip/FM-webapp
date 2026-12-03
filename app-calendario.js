@@ -25,7 +25,8 @@ const useSortable = (defaultKey = "", defaultDir = "asc") => {
       return sortDir === "asc" ? cmp : -cmp;
     });
   };
-  return [sortKey, sortDir, handleSort, sortFn];
+  const setSort = (key, dir) => { setSortKey(key); setSortDir(dir); };   // [FM-ORD-QUOTE] imposta chiave+direzione
+  return [sortKey, sortDir, handleSort, sortFn, setSort];
 };
 
 // Chiave numerica per ordinare per n° ricevuta ("007/2026" → 2026·100000 + 7).
@@ -34,10 +35,14 @@ const useSortable = (defaultKey = "", defaultDir = "asc") => {
 const ricevutaSortKey = (numRic, annoFallback) => {
   const raw = String(numRic || "").trim();
   if (!raw) return Number.MAX_SAFE_INTEGER;
-  const m = /^(\d+)\s*\/\s*(\d{2,4})$/.exec(raw);
-  if (m) { let y = Number(m[2]); if (y < 100) y += 2000; return y * 100000 + Number(m[1]); }
-  const d = /^(\d+)$/.exec(raw);
-  if (d) return (Number(annoFallback) || 0) * 100000 + Number(d[1]);
+  // [FM-ORD-QUOTE] Parsing tollerante: oltre a "NNN/AAAA" accetta varianti (spazi, "N. 109/2026", "109-2026",
+  // "109/2026 bis", slash unicode, anno a 2 cifre, anno prima del numero). Così nessuna ricevuta finisce
+  // in coda "a caso" solo perché il numero non è scritto in modo perfettamente standard.
+  const _anno = (y) => { y = Number(y); return y < 100 ? y + 2000 : y; };
+  let m;
+  if ((m = /^\D*(20\d{2})\s*[\/\\\-–—.]\s*(\d{1,5})\D*$/.exec(raw))) return _anno(m[1]) * 100000 + Number(m[2]);
+  if ((m = /(\d{1,5})\s*[\/\\\-–—⁄∕／.]\s*(\d{4}|\d{2})(?!\d)/.exec(raw))) return _anno(m[2]) * 100000 + Number(m[1]);
+  if ((m = /^\D*(\d{1,5})\D*$/.exec(raw))) return (Number(annoFallback) || 0) * 100000 + Number(m[1]);
   return Number.MAX_SAFE_INTEGER - 1;
 };
 
@@ -16927,6 +16932,7 @@ const ContabilitaView = ({ students:propStudents, entrate:propEntrate, setEntrat
   
     // Spese filtrate — docente vede solo le proprie, allievo non vede uscite
     const [sortKeySp, sortDirSp, handleSortSp, sortFnSp] = useSortable("data", "desc");
+    const [sortKeyQ, sortDirQ, handleSortQ, sortFnQ, setSortQ] = useSortable("data", "desc");   // [FM-ORD-QUOTE] ordinamento di Quote sociali / Altre entrate
     const filteredRaw = spese.filter(s=>{
       const q=search.toLowerCase();
       if(ruoloCV==="allievo") return false;
@@ -17147,7 +17153,7 @@ const ContabilitaView = ({ students:propStudents, entrate:propEntrate, setEntrat
               const MESI_ALL = ["Gennaio","Febbraio","Marzo","Aprile","Maggio","Giugno","Luglio","Agosto","Settembre","Ottobre","Novembre","Dicembre"];
               const curY = new Date().getFullYear(), curM = new Date().getMonth()+1;
               // Quote sociali: solo quota+iscrizione; Altre entrate: tutto il resto
-              const qFiltrate = sortFnSp(entrate
+              const qFiltrate = sortFnQ(entrate
                 .filter(e=>{
                   const q = searchQ.toLowerCase();
                   if(ruoloCV==="docente") return false;
@@ -17171,15 +17177,21 @@ const ContabilitaView = ({ students:propStudents, entrate:propEntrate, setEntrat
                   if(k==="metodo")      return e.metodo||"";
                   if(k==="categoria")   return e.categoria||"";
                   if(k==="ricevuta")    return ricevutaSortKey(e.noRicevuta ? "" : e.numRicevuta, e.anno);
+                  // [FM-ORD-QUOTE] "Record più/meno recente" = momento in cui il record è stato inserito (created_at).
+                  // Un record appena registrato e non ancora riletto dal DB non ha createdAt: conta come il più recente.
+                  if(k==="inserimento") { const _t = Date.parse(e.createdAt||""); return isNaN(_t) ? Number.MAX_SAFE_INTEGER - 2 : _t; }
                   return e[k]||"";
                 });
               // Ordinando per ricevuta, le entrate senza ricevuta restano sempre in fondo
-              if (sortKeySp==="ricevuta") {
+              if (sortKeyQ==="ricevuta") {
                 const _senzaRic = e => e.noRicevuta || !e.numRicevuta;
                 const _con = qFiltrate.filter(e=>!_senzaRic(e)), _senza = qFiltrate.filter(_senzaRic);
                 qFiltrate.length = 0; qFiltrate.push(..._con, ..._senza);
               }
               const totQFiltrate = qFiltrate.reduce((t,e)=>t+e.importo,0);
+              // [FM-ORD-QUOTE] menu "Ordina": riflette lo stato corrente (cliccando le intestazioni di colonna l'ordine può essere "personalizzato")
+              const _opzOrdQ = [["inserimento|desc","Record più recente"],["inserimento|asc","Record meno recente"],["data|desc","Data pagamento: più recente"],["data|asc","Data pagamento: meno recente"],["ricevuta|asc","N° ricevuta: crescente"],["ricevuta|desc","N° ricevuta: decrescente"]];
+              const ordineQ = _opzOrdQ.some(o=>o[0]===sortKeyQ+"|"+sortDirQ) ? sortKeyQ+"|"+sortDirQ : "";
 
               // Riepilogo per allievo (usato in tabella studenti)
               const stSummary = students.map(s=>{
@@ -17203,6 +17215,16 @@ const ContabilitaView = ({ students:propStudents, entrate:propEntrate, setEntrat
                         , React.createElement('div', {style:{fontSize:11.5,color:C.textMuted}}, "Puoi correggere il numero di una ricevuta aprendo la voce con ✏️ Modifica (campo «N° ricevuta»).")
                       );
                     })()
+                  /* [FM-ORD-QUOTE] Ricevute con numero non nel formato NNN/AAAA: elencate perché falsano ordinamento e controllo numerazione */
+                  , ruoloCV==="admin" && tab==="quote" && (() => {
+                      const nonStd = entrate.filter(e=>!e.noRicevuta && e.numRicevuta && !parseNumRicevuta(e.numRicevuta));
+                      if (nonStd.length===0) return null;
+                      return React.createElement('div', {style:{padding:"12px 16px",borderRadius:10,background:"rgba(239,68,68,0.08)",border:"1px solid rgba(239,68,68,0.3)",color:"#b91c1c",fontSize:12.5,display:"flex",flexDirection:"column",gap:4}}
+                        , React.createElement('div', {style:{fontWeight:600}}, `⚠ ${nonStd.length} ricevut${nonStd.length===1?"a":"e"} con numero non nel formato NNN/AAAA`)
+                        , React.createElement('div', null, nonStd.slice(0,12).map(e=>`«${e.numRicevuta}»${e.studentName?" ("+e.studentName+")":""}`).join(", ")+(nonStd.length>12?` … e altre ${nonStd.length-12}`:""))
+                        , React.createElement('div', {style:{fontSize:11.5,color:C.textMuted}}, "Correggi il numero con ✏️ Modifica (campo «N° ricevuta»): finché non è nel formato standard la numerazione non può essere controllata con precisione.")
+                      );
+                    })()
                   /* Riepilogo per allievo */
                   
                   /* Lista pagamenti filtrata */
@@ -17219,6 +17241,12 @@ const ContabilitaView = ({ students:propStudents, entrate:propEntrate, setEntrat
                       , React.createElement('option', { value: "", __self: this, __source: {fileName: _jsxFileName, lineNumber: 7151}}, "Tutti i mesi"  )
                       , MESI_ALL.map((m,i)=>React.createElement('option', { key: i+1, value: i+1, __self: this, __source: {fileName: _jsxFileName, lineNumber: 7152}}, m))
                     )
+                    , React.createElement('select', { value: ordineQ, title: "Ordina l'elenco",
+                        onChange: e=>{ const [k,d]=String(e.target.value).split("|"); if(k) setSortQ(k,d); },
+                        style: {background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,color:C.text,fontSize:13,padding:"9px 12px",fontFamily:"'Open Sans',sans-serif",cursor:"pointer"}}
+                      , ordineQ==="" && React.createElement('option', { value: "" }, "Ordine: personalizzato")
+                      , _opzOrdQ.map(o=>React.createElement('option', { key: o[0], value: o[0] }, o[1]))
+                    )
                     , (searchQ||filterQMese)&&(
                       React.createElement('button', { onClick: ()=>{setSearchQ("");setFQMese("");},
                         style: {background:"none",border:`1px solid ${C.border}`,borderRadius:8,color:C.textMuted,fontSize:12,padding:"9px 12px",
@@ -17234,12 +17262,12 @@ const ContabilitaView = ({ students:propStudents, entrate:propEntrate, setEntrat
                   , React.createElement('div', { style: {background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,overflowX:"auto",overflowY:"hidden",WebkitOverflowScrolling:"touch"}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 7166}}
                     , React.createElement('div', { style: {display:"grid",gridTemplateColumns:"90px 2fr 1fr 1fr 1fr 100px auto",minWidth:580,
                       padding:"9px 18px",borderBottom:`1px solid ${C.border}`,background:C.bg}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 7167}}
-                      , React.createElement('div',{onClick:()=>handleSortSp("ricevuta"), title:"Ordina per n° progressivo ricevuta", style:{fontSize:10,color:sortKeySp==="ricevuta"?C.gold:C.textMuted,letterSpacing:"0.08em",textTransform:"uppercase",cursor:"pointer",userSelect:"none",display:"flex",alignItems:"center",gap:3}}, "Ricevuta", React.createElement('span',{style:{opacity:sortKeySp==="ricevuta"?1:0.3,fontSize:9}},sortDirSp==="asc"&&sortKeySp==="ricevuta"?"▲":"▼"))
-                      , React.createElement('div',{onClick:()=>handleSortSp("desc"),     style:{fontSize:10,color:sortKeySp==="desc"?C.gold:C.textMuted,letterSpacing:"0.08em",textTransform:"uppercase",cursor:"pointer",userSelect:"none",display:"flex",alignItems:"center",gap:3}}, "Descrizione", React.createElement('span',{style:{opacity:sortKeySp==="desc"?1:0.3,fontSize:9}},sortDirSp==="asc"&&sortKeySp==="desc"?"▲":"▼"))
-                      , React.createElement('div',{onClick:()=>handleSortSp("categoria"), style:{fontSize:10,color:sortKeySp==="categoria"?C.gold:C.textMuted,letterSpacing:"0.08em",textTransform:"uppercase",cursor:"pointer",userSelect:"none",display:"flex",alignItems:"center",gap:3}}, "Categoria", React.createElement('span',{style:{opacity:sortKeySp==="categoria"?1:0.3,fontSize:9}},sortDirSp==="asc"&&sortKeySp==="categoria"?"▲":"▼"))
-                      , React.createElement('div',{onClick:()=>handleSortSp("data"),      style:{fontSize:10,color:sortKeySp==="data"?C.gold:C.textMuted,letterSpacing:"0.08em",textTransform:"uppercase",cursor:"pointer",userSelect:"none",display:"flex",alignItems:"center",gap:3}}, "Data", React.createElement('span',{style:{opacity:sortKeySp==="data"?1:0.3,fontSize:9}},sortDirSp==="asc"&&sortKeySp==="data"?"▲":"▼"))
-                      , React.createElement('div',{onClick:()=>handleSortSp("metodo"),    style:{fontSize:10,color:sortKeySp==="metodo"?C.gold:C.textMuted,letterSpacing:"0.08em",textTransform:"uppercase",cursor:"pointer",userSelect:"none",display:"flex",alignItems:"center",gap:3}}, "Metodo", React.createElement('span',{style:{opacity:sortKeySp==="metodo"?1:0.3,fontSize:9}},sortDirSp==="asc"&&sortKeySp==="metodo"?"▲":"▼"))
-                      , React.createElement('div',{onClick:()=>handleSortSp("importo"),   style:{fontSize:10,color:sortKeySp==="importo"?C.gold:C.textMuted,letterSpacing:"0.08em",textTransform:"uppercase",cursor:"pointer",userSelect:"none",display:"flex",alignItems:"center",gap:3}}, "Importo", React.createElement('span',{style:{opacity:sortKeySp==="importo"?1:0.3,fontSize:9}},sortDirSp==="asc"&&sortKeySp==="importo"?"▲":"▼"))
+                      , React.createElement('div',{onClick:()=>handleSortQ("ricevuta"), title:"Ordina per n° progressivo ricevuta", style:{fontSize:10,color:sortKeyQ==="ricevuta"?C.gold:C.textMuted,letterSpacing:"0.08em",textTransform:"uppercase",cursor:"pointer",userSelect:"none",display:"flex",alignItems:"center",gap:3}}, "Ricevuta", React.createElement('span',{style:{opacity:sortKeyQ==="ricevuta"?1:0.3,fontSize:9}},sortDirQ==="asc"&&sortKeyQ==="ricevuta"?"▲":"▼"))
+                      , React.createElement('div',{onClick:()=>handleSortQ("desc"),     style:{fontSize:10,color:sortKeyQ==="desc"?C.gold:C.textMuted,letterSpacing:"0.08em",textTransform:"uppercase",cursor:"pointer",userSelect:"none",display:"flex",alignItems:"center",gap:3}}, "Descrizione", React.createElement('span',{style:{opacity:sortKeyQ==="desc"?1:0.3,fontSize:9}},sortDirQ==="asc"&&sortKeyQ==="desc"?"▲":"▼"))
+                      , React.createElement('div',{onClick:()=>handleSortQ("categoria"), style:{fontSize:10,color:sortKeyQ==="categoria"?C.gold:C.textMuted,letterSpacing:"0.08em",textTransform:"uppercase",cursor:"pointer",userSelect:"none",display:"flex",alignItems:"center",gap:3}}, "Categoria", React.createElement('span',{style:{opacity:sortKeyQ==="categoria"?1:0.3,fontSize:9}},sortDirQ==="asc"&&sortKeyQ==="categoria"?"▲":"▼"))
+                      , React.createElement('div',{onClick:()=>handleSortQ("data"),      style:{fontSize:10,color:sortKeyQ==="data"?C.gold:C.textMuted,letterSpacing:"0.08em",textTransform:"uppercase",cursor:"pointer",userSelect:"none",display:"flex",alignItems:"center",gap:3}}, "Data", React.createElement('span',{style:{opacity:sortKeyQ==="data"?1:0.3,fontSize:9}},sortDirQ==="asc"&&sortKeyQ==="data"?"▲":"▼"))
+                      , React.createElement('div',{onClick:()=>handleSortQ("metodo"),    style:{fontSize:10,color:sortKeyQ==="metodo"?C.gold:C.textMuted,letterSpacing:"0.08em",textTransform:"uppercase",cursor:"pointer",userSelect:"none",display:"flex",alignItems:"center",gap:3}}, "Metodo", React.createElement('span',{style:{opacity:sortKeyQ==="metodo"?1:0.3,fontSize:9}},sortDirQ==="asc"&&sortKeyQ==="metodo"?"▲":"▼"))
+                      , React.createElement('div',{onClick:()=>handleSortQ("importo"),   style:{fontSize:10,color:sortKeyQ==="importo"?C.gold:C.textMuted,letterSpacing:"0.08em",textTransform:"uppercase",cursor:"pointer",userSelect:"none",display:"flex",alignItems:"center",gap:3}}, "Importo", React.createElement('span',{style:{opacity:sortKeyQ==="importo"?1:0.3,fontSize:9}},sortDirQ==="asc"&&sortKeyQ==="importo"?"▲":"▼"))
                       , React.createElement('div',{style:{fontSize:10,color:C.textMuted,letterSpacing:"0.08em",textTransform:"uppercase"}}, "")
                     )
                     , qFiltrate.length===0?(
