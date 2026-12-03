@@ -3070,12 +3070,13 @@ const DashboardView = ({ appUser, onNavigate, config:propConfig, setConfig:propS
                   , React.createElement(KpiCard, { icon: "euro", label: "Compenso mese",
                       value: fmt((()=>{
                         const m=oggi.getMonth()+1, y=oggi.getFullYear();
-                        // Compenso da lezioni (presente/assente) × tariffa oraria
-                        const compensoLezioni = _lessons.filter(l=>matchDocLezione(l)&&(l.attendance==="presente"||l.attendance==="assente")&&l.date&&new Date(l.date+"T00:00:00").getMonth()+1===m&&new Date(l.date+"T00:00:00").getFullYear()===y).length * (myDocRecord?myDocRecord.tariffaOra||0:0);
+                        // Compenso da lezioni × tariffa oraria — [FM-DASH-COMPENSO-ALLINEATO] stessa regola di lezioniMese()
+                        // (Anagrafica Docenti): presente/assente/recupero/non recuperata, prove escluse (isLezionePagabile)
+                        const compensoLezioni = _lessons.filter(l=>matchDocLezione(l)&&isLezionePagabile(l)&&l.date&&new Date(l.date+"T00:00:00").getMonth()+1===m&&new Date(l.date+"T00:00:00").getFullYear()===y).length * (myDocRecord?myDocRecord.tariffaOra||0:0);
                         // + Altre competenze registrate nel mese (spese con docenteId collegato: compensi extra, rimborsi, bonus)
-                        // stessa logica di stipendioMese() nell'Anagrafica Docenti — campo "mese" nelle spese è 0-indexed
+                        // stessa logica di stipendioMese() nell'Anagrafica Docenti (compensi già versati esclusi, acconti sottratti) — campo "mese" nelle spese è 0-indexed
                         const altreCompetenze = myDocRecord
-                          ? _spese.filter(s=>s && String(s.docenteId)===String(myDocRecord.id) && (Number(s.mese)||0)+1===m && Number(s.anno)===y).reduce((t,s)=>t+(Number(s.importo)||0),0)
+                          ? _spese.filter(s=>s && String(s.docenteId)===String(myDocRecord.id) && fmIsAltraCompetenza(s) && (Number(s.mese)||0)+1===m && Number(s.anno)===y).reduce((t,s)=>t+fmValoreAltraCompetenza(s),0)
                           : 0;
                         return compensoLezioni + altreCompetenze;
                       })()),
@@ -3449,25 +3450,23 @@ const DashboardView = ({ appUser, onNavigate, config:propConfig, setConfig:propS
                               const annoC = oggi.getFullYear();
                               // KPI strip compensi
                               const lezMeseDoc = (_lessons||[]).filter(l=>
-                                myDocRecord && matchDocLezione(l) && l.attendance !== 'recuperata' &&
-                                (l.attendance==="presente"||l.attendance==="assente") &&
+                                myDocRecord && matchDocLezione(l) && isLezionePagabile(l) &&
                                 l.date && new Date(l.date+"T00:00:00").getMonth()+1===meseC &&
                                 new Date(l.date+"T00:00:00").getFullYear()===annoC
                               );
                               const lezAnnoDoc = (_lessons||[]).filter(l=>
-                                myDocRecord && matchDocLezione(l) && l.attendance !== 'recuperata' &&
-                                (l.attendance==="presente"||l.attendance==="assente") &&
+                                myDocRecord && matchDocLezione(l) && isLezionePagabile(l) &&
                                 l.date && new Date(l.date+"T00:00:00").getFullYear()===annoC
                               );
                               const compensoLezMese = lezMeseDoc.length * (myDocRecord ? myDocRecord.tariffaOra||0 : 0);
                               const compensoLezAnno = lezAnnoDoc.length * (myDocRecord ? myDocRecord.tariffaOra||0 : 0);
                               // Altre competenze registrate (spese con docenteId collegato: compensi extra, rimborsi, bonus)
-                              // stessa logica di stipendioMese() nell'Anagrafica Docenti — campo "mese" nelle spese è 0-indexed
+                              // stessa logica di stipendioMese() nell'Anagrafica Docenti (compensi già versati esclusi, acconti sottratti) — campo "mese" nelle spese è 0-indexed
                               const altreCompetenzeMese = myDocRecord
-                                ? (_spese||[]).filter(s=>s && String(s.docenteId)===String(myDocRecord.id) && (Number(s.mese)||0)+1===meseC && Number(s.anno)===annoC).reduce((t,s)=>t+(Number(s.importo)||0),0)
+                                ? (_spese||[]).filter(s=>s && String(s.docenteId)===String(myDocRecord.id) && fmIsAltraCompetenza(s) && (Number(s.mese)||0)+1===meseC && Number(s.anno)===annoC).reduce((t,s)=>t+fmValoreAltraCompetenza(s),0)
                                 : 0;
                               const altreCompetenzeAnno = myDocRecord
-                                ? (_spese||[]).filter(s=>s && String(s.docenteId)===String(myDocRecord.id) && Number(s.anno)===annoC).reduce((t,s)=>t+(Number(s.importo)||0),0)
+                                ? (_spese||[]).filter(s=>s && String(s.docenteId)===String(myDocRecord.id) && fmIsAltraCompetenza(s) && Number(s.anno)===annoC).reduce((t,s)=>t+fmValoreAltraCompetenza(s),0)
                                 : 0;
                               const compMese = compensoLezMese + altreCompetenzeMese;
                               const compAnno = compensoLezAnno + altreCompetenzeAnno;

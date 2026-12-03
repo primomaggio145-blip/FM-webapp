@@ -55,6 +55,11 @@ const fmTipoVoceDocente = (s) => {
   if (s.isExtra === false) return 'compenso';
   return /^\s*compenso/i.test(String(s.desc || s.descrizione || '')) ? 'compenso' : 'extra';
 };
+// [FM-DASH-COMPENSO-ALLINEATO] Altre competenze del docente = extra/rimborsi/bonus MENO gli acconti. Il pagamento del compenso
+// mensile NON è una competenza aggiuntiva (altrimenti verrebbe contato due volte). Regola unica: usata dalla scheda Docenti
+// (totaleAltreCompetenzeMese) e dalla Dashboard del docente.
+const fmIsAltraCompetenza = (s) => !!s && fmTipoVoceDocente(s) !== 'compenso';
+const fmValoreAltraCompetenza = (s) => s.isAcconto ? -(Number(s.importo)||0) : (Number(s.importo)||0);
 const fmQuotaDiAllievo = (q, s) => {
   const qid = q.studentId != null && q.studentId !== '' ? String(q.studentId) : null;
   if (qid) return qid === String(s.id);
@@ -629,15 +634,16 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
   const prevMonth = curMonth===1 ? 12 : curMonth-1;
   const prevYear  = curMonth===1 ? curYear-1 : curYear;
 
-  // Lezioni del mese di un docente: la presenza "presente", "assente" o "recupero" contano per il compenso
-  // (in_recupero, vuoto → non retribuiti). Le lezioni di PROVA non vanno mai pagate al docente,
-  // anche se svolte e marcate presente/assente.
+  // Lezioni del mese di un docente: la presenza "presente", "assente", "recupero" o "non_recuperata" contano per il
+  // compenso (in_recupero, vuoto → non retribuiti). [FM-NON-RECUPERATA-PAGATA] Una lezione NON RECUPERATA è comunque
+  // dovuta al docente: l'allievo non l'ha recuperata, ma il docente era a disposizione → va pagata.
+  // Le lezioni di PROVA non vanno mai pagate al docente, anche se svolte e marcate presente/assente.
   const lezioniMese = (d, m, y) => lessons.filter(l => {
     if(l.attendance === 'recuperata') return false;
     if(isProva(l)) return false;
     if(!matchTeacher(d, l.teacher)) return false;
     const att = l.attendance || '';
-    if(att !== 'presente' && att !== 'assente' && att !== 'recupero') return false;
+    if(att !== 'presente' && att !== 'assente' && att !== 'recupero' && att !== 'non_recuperata') return false;
     const [ly,lm] = (l.date||'').split("-").map(Number);
     return ly===y && lm===m;
   });
@@ -664,7 +670,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
   // cui è stato richiesto (non sommato come competenza extra) — altrimenti finirebbe pagato due volte.
   const totaleAltreCompetenzeMese = (d, m, y) => altreCompetenzeMese(d,m,y).reduce((t,s)=>t+(s.isAcconto ? -(Number(s.importo)||0) : (Number(s.importo)||0)), 0);
 
-  // Compenso mensile = lezioni (presente/assente/recupero) × tariffa oraria + altre competenze registrate nel mese
+  // Compenso mensile = lezioni (presente/assente/recupero/non recuperata) × tariffa oraria + altre competenze registrate nel mese
   const stipendioMese = (d, m=curMonth, y=curYear) => lezioniMese(d,m,y).length * d.tariffaOra + totaleAltreCompetenzeMese(d,m,y);
 
   // Tutte le lezioni del mese di un docente (per conteggio totale)
@@ -1314,7 +1320,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
 
 
   // Dati del mese selezionato
-  // lezSel/lezPrev = presente+assente+recupero → usate per il compenso
+  // lezSel/lezPrev = presente+assente+recupero+non_recuperata → usate per il compenso
   // lezSelAll       = tutte le lezioni      → usate per il tab Lezioni
   const lezSel   = lezioniMese(selected, selMese.m, selMese.y);
   const lezPrevM = selMese.m===1 ? 12 : selMese.m-1;
@@ -1342,19 +1348,20 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
   const compSel = compensazioneMese(selected, selMese.m, selMese.y, allieviCompSel);
   const nettoSel = stipSel - compSel.totale;
   const lezSelAll = tutteLezioniMese(selected, selMese.m, selMese.y);
-  // [FM-LEZ-PAGATE-ALLIEVO] Conteggio delle lezioni PAGATE al docente (stesse di lezSel: presente/assente/recupero,
+  // [FM-LEZ-PAGATE-ALLIEVO] Conteggio delle lezioni PAGATE al docente (stesse di lezSel: presente/assente/recupero/non recuperata,
   // prove escluse) nel mese selezionato, raggruppate per allievo.
   const lezPagatePerAllievo = (() => {
     const mp = new Map();
     lezSel.forEach(l => {
       const nome = (l.student || l.courseId || '—');
       const key = (l.studentId != null && l.studentId !== '') ? 'id:' + String(l.studentId) : 'nm:' + String(nome).trim().toLowerCase();
-      if (!mp.has(key)) mp.set(key, { key, nome, tot: 0, presente: 0, assente: 0, recupero: 0 });
+      if (!mp.has(key)) mp.set(key, { key, nome, tot: 0, presente: 0, assente: 0, recupero: 0, nonRecuperata: 0 });
       const r = mp.get(key);
       r.tot++;
       if (l.attendance === 'presente') r.presente++;
       else if (l.attendance === 'assente') r.assente++;
       else if (l.attendance === 'recupero') r.recupero++;
+      else if (l.attendance === 'non_recuperata') r.nonRecuperata++;
     });
     return [...mp.values()].sort((a, b) => b.tot - a.tot || String(a.nome).localeCompare(String(b.nome), 'it'));
   })();
@@ -1678,6 +1685,11 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
                     , lezSelAll.filter(l=>l.attendance==="assente").length, " ass."
                   )
                 )
+                , lezSelAll.filter(l=>l.attendance==="non_recuperata").length>0 && (
+                  React.createElement('span', { title: "Lezioni non recuperate: pagate al docente", style: {fontSize:11,background:"rgba(100,116,139,0.10)",color:"#64748b",border:"1px solid rgba(100,116,139,0.4)",borderRadius:4,padding:"2px 8px"}}
+                    , lezSelAll.filter(l=>l.attendance==="non_recuperata").length, " non rec."
+                  )
+                )
               )
             )
             , lezSelAll.length===0 ? (
@@ -1918,7 +1930,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
                   , React.createElement('div', null
                     , React.createElement('div', { style: {fontSize:13,fontWeight:500} }, r.nome)
                     , React.createElement('div', { style: {fontSize:11,color:C.textDim,marginTop:2} }
-                      , [r.presente?`${r.presente} presenti`:null, r.assente?`${r.assente} assenti`:null, r.recupero?`${r.recupero} recuperi`:null].filter(Boolean).join(" · ")
+                      , [r.presente?`${r.presente} presenti`:null, r.assente?`${r.assente} assenti`:null, r.recupero?`${r.recupero} recuperi`:null, r.nonRecuperata?`${r.nonRecuperata} non recuperate`:null].filter(Boolean).join(" · ")
                     )
                   )
                   , React.createElement('div', { style: {fontFamily:"'Oswald',sans-serif",fontSize:18,fontWeight:600,color:selected.colore||C.gold,minWidth:28,textAlign:"right"}, title: "Lezioni pagate" }, r.tot)

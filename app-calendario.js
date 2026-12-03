@@ -6936,9 +6936,10 @@ const INIT_LESSONS = (() => {
 // ─── FORM LEZIONE ─────────────────────────────────────────────────────────────
 // Presenza che conta come lezione svolta (pagabile al docente). Le lezioni di PROVA
 // non sono mai pagabili al docente, anche se svolte.
-// [FM-NON-RECUPERATA] 'non_recuperata' NON compare di proposito né in PRESENZE_PAGATE né in PRESENZE_SVOLTE:
-// la lezione non viene recuperata → nessun pagamento al docente.
-const PRESENZE_PAGATE = ['presente','assente','recupero'];
+// [FM-NON-RECUPERATA-PAGATA] 'non_recuperata' è PAGATA al docente (compare in PRESENZE_PAGATE) ma NON conta come
+// lezione svolta (non in PRESENZE_SVOLTE): l'allievo non l'ha recuperata, ma il docente era a disposizione.
+// isLezionePagabile è la regola unica usata anche dalla Dashboard del docente (stessa logica di lezioniMese).
+const PRESENZE_PAGATE = ['presente','assente','recupero','non_recuperata'];
 const PRESENZE_SVOLTE = ['presente','assente','recupero'];
 const isLezionePagabile = (l) => !isProva(l) && PRESENZE_PAGATE.includes((l.attendance||'').toLowerCase());
 const isLezioneSvolta   = (l) => PRESENZE_SVOLTE.includes((l.attendance||'').toLowerCase());
@@ -15312,7 +15313,7 @@ const SpesaForm = ({ initial, onSave, onClose, docenti:_docentiFSp, categorie:_c
     : [];
   const totaleAcconti = acconti.reduce((t,s)=>t+(Number(s.importo)||0), 0);
 
-  // Suggerimento compenso lordo = lezioni del mese (presente/assente/recupero, no prova/recuperata) × tariffa oraria
+  // Suggerimento compenso lordo = lezioni del mese (presente/assente/recupero/non recuperata, no prova/recuperata) × tariffa oraria
   const matchTeacherSF = (d, teacherField) => {
     if(!teacherField || !d) return false;
     const tf = teacherField.toLowerCase().trim();
@@ -15327,7 +15328,7 @@ const SpesaForm = ({ initial, onSave, onClose, docenti:_docentiFSp, categorie:_c
         if(isProva(l)) return false;
         if(!matchTeacherSF(docenteSel, l.teacher)) return false;
         const att = l.attendance || '';
-        if(att!=='presente' && att!=='assente' && att!=='recupero') return false;
+        if(att!=='presente' && att!=='assente' && att!=='recupero' && att!=='non_recuperata') return false;
         const [ly,lm] = (l.date||'').split("-").map(Number);
         return ly===Number(f.anno) && lm===Number(f.mese)+1;
       })
