@@ -556,7 +556,7 @@ function App() {
             durata: r.durata ? parseInt(r.durata) : (r.tipo==='collettivo'?60:r.tipo==='prova'?30:45),
             repertorioIds: (() => { try { return r.repertorio_ids ? JSON.parse(r.repertorio_ids) : []; } catch(e) { return []; } })(),
             allegati,
-            courseId: r.corso_id||null, courseName: r.corso_nome||null,
+            courseId: r.corso_id||null, courseName: r.corso_nome||null, docentiConvocati: (() => { const v = r.docenti_convocati; if (Array.isArray(v)) return v.map(String); try { const p = v ? JSON.parse(v) : []; return Array.isArray(p) ? p.map(String) : []; } catch(e) { return []; } })(),
             students: (() => { const v = window.__FM_PARSE_JSON_DEEP__ ? window.__FM_PARSE_JSON_DEEP__(r.students, []) : (()=>{ try { return r.students ? JSON.parse(r.students) : []; } catch(e) { return []; } })(); return Array.isArray(v) ? v : []; })(),
             pacchettoMese: r.pacchetto_mese != null ? Number(r.pacchetto_mese) : null,
             pacchettoAnno: r.pacchetto_anno != null ? Number(r.pacchetto_anno) : null,
@@ -754,7 +754,7 @@ function App() {
               repertorioIds: (function(){ try{return r.repertorio_ids?JSON.parse(r.repertorio_ids):[];}catch(e){return [];} })(),
               allegati: [],
               students: (function(){ var v = window.__FM_PARSE_JSON_DEEP__ ? window.__FM_PARSE_JSON_DEEP__(r.students, []) : (function(){ try{return r.students?JSON.parse(r.students):[];}catch(e){return [];} })(); return Array.isArray(v) ? v : []; })(),
-              courseId: r.corso_id||null, courseName: r.corso_nome||null,
+              courseId: r.corso_id||null, courseName: r.corso_nome||null, docentiConvocati: (() => { const v = r.docenti_convocati; if (Array.isArray(v)) return v.map(String); try { const p = v ? JSON.parse(v) : []; return Array.isArray(p) ? p.map(String) : []; } catch(e) { return []; } })(),
               notesRecupero: r.notes_recupero||'',
               pacchettoMese: r.pacchetto_mese != null ? Number(r.pacchetto_mese) : null,
               pacchettoAnno: r.pacchetto_anno != null ? Number(r.pacchetto_anno) : null,
@@ -909,7 +909,9 @@ function App() {
         } else if (ruolo === 'docente') {
           const myNome   = (curUser.nome||'').toLowerCase().trim();
           const lTeacher = (l.teacher||'').toLowerCase().trim();
-          if (!(myNome && lTeacher && lTeacher === myNome)) return;
+          // [FM-COLL-CONVOCATI] anche i docenti convocati alla collettiva ricevono il promemoria
+          const _convocato = isColl(l) && fmDocenteConvocato(l, curUser.docenteId, curUser.nome);
+          if (!_convocato && !(myNome && lTeacher && lTeacher === myNome)) return;
         }
         // admin vede tutte (nessun filtro: per l'admin il reminder è un riepilogo di
         // tutte le lezioni della scuola, non legato a una singola lezione personale)

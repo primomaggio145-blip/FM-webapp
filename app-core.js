@@ -20,6 +20,24 @@ const C = {
   sidebar:"#1a4fa0", sidebarActive:"#123a7a", sidebarText:"rgba(255,255,255,0.85)", sidebarActiveTxt:"#ffffff",
 };
 
+// [FM-COLL-CONVOCATI] Docenti convocati (oltre al docente principale) a una lezione collettiva.
+// Salvati sulla lezione come array di id docente (stringhe) in `docentiConvocati`
+// (colonna DB `docenti_convocati`, jsonb).
+function fmConvocatiIds(l) {
+  const v = l && l.docentiConvocati;
+  return Array.isArray(v) ? v.map(String).filter(Boolean) : [];
+}
+// true se il docente (per id, in subordine per nome) è tra i convocati della lezione
+function fmDocenteConvocato(l, docenteId, nome) {
+  const ids = fmConvocatiIds(l);
+  if (!ids.length) return false;
+  if (docenteId != null && docenteId !== '' && ids.includes(String(docenteId))) return true;
+  const n = String(nome || '').toLowerCase().trim();
+  if (!n) return false;
+  const lista = (window.__FM_DATA__ && window.__FM_DATA__.docenti) || [];
+  return lista.some(d => ids.includes(String(d.id)) && String(d.nome || d.name || '').toLowerCase().trim() === n);
+}
+
 // ─── COLORE ACCENTO PERSONALIZZABILE ───────────────────────────────────────────
 // C è un oggetto condiviso letto "dal vivo" ad ogni render da tutti i componenti
 // (C.gold, C.sidebar, ecc. non vengono mai copiati in variabili locali stabili).

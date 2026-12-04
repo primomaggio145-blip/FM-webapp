@@ -194,6 +194,13 @@
       // colonna esiste sul DB (così non si scrive il campo prima della migrazione SQL)
       etichetta:  r.etichetta || '',
       _hasEtichetta: Object.prototype.hasOwnProperty.call(r, 'etichetta'),
+      // [FM-COLL-CONVOCATI] docenti convocati alla collettiva (array di id); jsonb, ma tollera stringa JSON.
+      // _hasDocentiConvocati = la colonna esiste sul DB (non si scrive prima della migrazione SQL)
+      docentiConvocati: (() => {
+        const v = _parseJsonDeep(r.docenti_convocati, []);
+        return Array.isArray(v) ? v.map(String).filter(Boolean) : [];
+      })(),
+      _hasDocentiConvocati: Object.prototype.hasOwnProperty.call(r, 'docenti_convocati'),
       // [FM-LEZIONI-UTENTE] parsing "profondo": alcune righe hanno students salvato come
       // stringa JSON dentro una colonna jsonb (doppia codifica) — un solo JSON.parse
       // restituiva ancora una stringa, quindi .some() falliva e l'allievo non vedeva
@@ -452,6 +459,9 @@
         gruppo_nome: l.gruppoNome || null,
         // [FM-ETICHETTA-COLL] scritta solo se valorizzata o se la colonna esiste già (per poterla svuotare)
         ...((l.etichetta || l._hasEtichetta) ? { etichetta: (l.etichetta || '').trim() || null } : {}),
+        // [FM-COLL-CONVOCATI] array jsonb (non stringa); scritta solo se valorizzata o se la colonna esiste già
+        ...(((l.docentiConvocati && l.docentiConvocati.length) || l._hasDocentiConvocati)
+            ? { docenti_convocati: (l.docentiConvocati && l.docentiConvocati.length) ? l.docentiConvocati.map(String) : null } : {}),
         // [FM-STUDENTS-JSONB] La colonna è jsonb: va inviato l'ARRAY, non JSON.stringify().
         // Con la stringa Postgres salvava uno scalare jsonb "[...]" (doppia codifica) e la
         // policy RLS allievo_legge_proprie_lezioni (jsonb_array_elements) andava in errore
@@ -879,11 +889,19 @@
   // Quando possibile risolve il NOME al vero ID (studenti/docenti) così il match a
   // valle (bell/tab notifiche) è per id e non per confronto testuale del nome,
   // che può differire tra profili.nome e studenti.nome/docenti.nome.
+  // [FM-COLL-CONVOCATI] copia locale: fm_sync.js si carica PRIMA di app-core.js
+  const _convIds = (l) => (l && Array.isArray(l.docentiConvocati)) ? l.docentiConvocati.map(String).filter(Boolean) : [];
   function _lezioneDestinatari(l, studentsList, docentiList) {
     let teacherIds = [], teacherNames = [];
     if (l.teacher) {
       const doc = (docentiList || []).find(d => (d.name || d.nome || '').toLowerCase().trim() === String(l.teacher).toLowerCase().trim());
       if (doc && doc.id != null) teacherIds = [doc.id]; else teacherNames = [l.teacher];
+    }
+    // [FM-COLL-CONVOCATI] i docenti convocati ricevono le stesse notifiche del docente principale
+    if (Array.isArray(l.docentiConvocati)) {
+      l.docentiConvocati.forEach(id => {
+        if (id != null && id !== '' && !teacherIds.some(t => String(t) === String(id))) teacherIds.push(id);
+      });
     }
     let studentIds = [], studentNames = [];
     if (Array.isArray(l.students) && l.students.length > 0) {
@@ -961,6 +979,22 @@
     for (const l of d.updated) {
       if (LEZIONI_TIPI_ESCLUSI.has(l.tipo)) continue;
       const prevL  = prevMap.get(String(l.id));
+      // [FM-COLL-CONVOCATI] docente convocato in una lezione già esistente → notifica solo ai nuovi convocati
+      {
+        const prevConv = new Set(_convIds(prevL));
+        const nuoviConv = _convIds(l).filter(id => !prevConv.has(id));
+        if (nuoviConv.length) {
+          const nomeCorsoC = l.courseName || l.instrument || 'Lezione';
+          await window.FM_NOTIFY({
+            tipo:      'lezione_creata',
+            titolo:    '📅 Convocazione a lezione collettiva',
+            messaggio: nomeCorsoC + ' — ' + _fmtDataOraLezione(l) + (l.teacher ? ' con ' + l.teacher : ''),
+            teacherIds: nuoviConv,
+            push: false,
+            meta: { lezioneId: l.id },
+          });
+        }
+      }
       const attNew = l.attendance || '';
       const attOld = (prevL && prevL.attendance) || '';
       if (!attNew || attNew === attOld) continue; // nessuna variazione di presenza reale

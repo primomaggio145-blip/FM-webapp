@@ -5886,6 +5886,7 @@ const safeInsertRecurringLesson = async (lesson, setLessons) => {
     gruppo_id:        lesson.gruppoId ? String(lesson.gruppoId) : null,
     gruppo_nome:      lesson.gruppoNome || null,
     ...(lesson.etichetta ? { etichetta: lesson.etichetta } : {}),   // [FM-ETICHETTA-COLL]
+    ...(fmConvocatiIds(lesson).length ? { docenti_convocati: fmConvocatiIds(lesson) } : {}),   // [FM-COLL-CONVOCATI]
     students:         lesson.students && lesson.students.length > 0 ? lesson.students : null, // [FM-STUDENTS-JSONB] array vero, non stringa
     // NUOVO ISCRITTO: mancavano del tutto — una lezione "nuovo iscritto" con ricorrenza
     // impostata perdeva questi dati ad ogni occorrenza auto-generata (es. dopo aver
@@ -6964,6 +6965,7 @@ const fmBozzaLezioneDuplicata = (src) => {
       students: (l.students || []).filter(Boolean).map(st => ({ ...st, attendance: "" })),
       repertorioIds: copia(l.repertorioIds, []),
       gruppoId: l.gruppoId || null, gruppoNome: l.gruppoNome || null,
+      docentiConvocati: fmConvocatiIds(l),   // [FM-COLL-CONVOCATI]
       attendance: "", inRecupero: false, recuperoScadenza: null,
     };
   }
@@ -10428,6 +10430,9 @@ const CollectiveLessonForm = ({ initial, duplicata, courses, students, docenti:_
   });
   const [err, setErr] = useState({});
   const set = (k,v) => setForm(p=>({...p,[k]:v}));
+  // [FM-COLL-CONVOCATI] docenti convocati oltre al principale (id come stringhe)
+  const [docentiConv, setDocentiConv] = useState(() => fmConvocatiIds(initial));
+  const toggleConvocato = (id) => setDocentiConv(p => p.map(String).includes(String(id)) ? p.filter(x => String(x) !== String(id)) : [...p, String(id)]);
 
   const setNB = (k,v) => setNewBranoForm(p=>({...p,[k]:v}));
 
@@ -10543,6 +10548,9 @@ const CollectiveLessonForm = ({ initial, duplicata, courses, students, docenti:_
       gruppoId:   selGruppoId || null,
       gruppoNome: selGruppo ? selGruppo.nome : null,
       etichetta:  (form.etichetta || "").trim(),   // [FM-ETICHETTA-COLL] facoltativa
+      // [FM-COLL-CONVOCATI] mai il docente principale, solo docenti esistenti
+      docentiConvocati: docentiConv.map(String)
+        .filter(id => id !== String(form.teacherId) && docenti.some(d => String(d.id) === id)),
     };
     const conflitti = trovaConflittiOrario(nuovaLezione, _lessonsCLF || []);
     if (conflitti.length > 0) { setConflittiOrario(conflitti); return; }
@@ -10669,6 +10677,31 @@ const CollectiveLessonForm = ({ initial, duplicata, courses, students, docenti:_
           )
           , err.teacherId && React.createElement('div', { style: {fontSize:11, color:C.red, marginTop:4}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 5538}}, err.teacherId)
         )
+
+        /* [FM-COLL-CONVOCATI] Docenti convocati */
+        , (() => {
+          const altri = docenti.filter(d => String(d.id) !== String(form.teacherId));
+          if (altri.length === 0) return null;
+          const nSel = altri.filter(d => docentiConv.map(String).includes(String(d.id))).length;
+          return React.createElement('div', null
+            , React.createElement('label', { style: {fontSize:11, color:C.textMuted, letterSpacing:"0.07em",
+                textTransform:"uppercase", display:"block", marginBottom:6} }
+                , "Docenti convocati (facoltativo)", nSel > 0 ? ` · ${nSel}` : "")
+            , React.createElement('div', { style: {fontSize:11, color:C.textMuted, marginBottom:8} },
+                "I docenti selezionati vedono la lezione nel proprio calendario e ricevono notifiche e promemoria come il docente principale.")
+            , React.createElement('div', { style: {display:"flex", gap:6, flexWrap:"wrap"} }
+              , altri.map(d => {
+                const on = docentiConv.map(String).includes(String(d.id));
+                return React.createElement('button', { key: d.id, type: "button", onClick: () => toggleConvocato(d.id),
+                  style: {padding:"6px 14px", borderRadius:20, fontSize:12, cursor:"pointer",
+                    border:`2px solid ${on?C.gold:C.border}`, background:on?C.goldBg:C.surface,
+                    color:on?C.gold:C.textMuted, fontWeight:on?600:400, transition:"all 0.12s",
+                    fontFamily:"'Open Sans',sans-serif"} }
+                  , (on ? "✓ " : "") + (d.nome || d.name || ""));
+              })
+            )
+          );
+        })()
 
         /* Data, orario, sala */
         , React.createElement('div', { style: {display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(120px,1fr))", gap:12}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 5542}}
@@ -13697,6 +13730,8 @@ const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, course
           gruppo_id:        dataNormFull.gruppoId ? String(dataNormFull.gruppoId) : null,
           gruppo_nome:      dataNormFull.gruppoNome || null,
           ...((dataNormFull.etichetta || dataNormFull._hasEtichetta || (existingLesson && (existingLesson.etichetta || existingLesson._hasEtichetta))) ? { etichetta: (dataNormFull.etichetta || '').trim() || null } : {}), // [FM-ETICHETTA-COLL] (svuotare l'etichetta la rimuove dal DB)
+          ...((fmConvocatiIds(dataNormFull).length || dataNormFull._hasDocentiConvocati || (existingLesson && (fmConvocatiIds(existingLesson).length || existingLesson._hasDocentiConvocati)))
+              ? { docenti_convocati: fmConvocatiIds(dataNormFull).length ? fmConvocatiIds(dataNormFull) : null } : {}), // [FM-COLL-CONVOCATI]
           students:         mergedStudents.length > 0 ? mergedStudents : null, // [FM-STUDENTS-JSONB]
           contact_name:     dataNormFull.contactName || null,
           phone:            dataNormFull.phone       || null,
@@ -14521,19 +14556,31 @@ const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, course
       // stesso criterio del filtro di visibleLessons per le lezioni "proprie" del docente
       const sua = (l) => {
         const t = String(l.teacher || '').toLowerCase().trim();
+        if (fmDocenteConvocato(l, _cvDocenteId, _cvNome)) return true; // [FM-COLL-CONVOCATI] convocato = lezione "sua"
         return _cvDocenteId ? (t === k || t.includes(k) || k.includes(t))
                             : String(l.teacher || '').toLowerCase().includes(String(_cvNome).toLowerCase());
       };
       return fmCollettiveInfoPerDocente(docMatch, lessons, propStudents, sua);
     }, [role, lessons, propStudents, propDocenti, _cvDocenteId, _cvNome]);
     const lezioniVistaCalendario = useMemo(() => {
-      if (!_collInfoLessons.length) return visibleLessons;
       let extra = _collInfoLessons;
+      // [FM-COLL-CONVOCATI] collettive di altri docenti a cui il docente loggato è convocato: compaiono nel suo
+      // calendario come lezioni vere (stesso id), ma restano fuori da visibleLessons → niente "presenze da segnare"/conteggi
+      let conv = [];
+      if (role === "docente" && (_cvDocenteId || _cvNome)) {
+        const giaVisibili = new Set(visibleLessons.map(l => String(l.id)));
+        conv = (lessons || []).filter(l => l && l.date && isColl(l) && !giaVisibili.has(String(l.id))
+          && fmDocenteConvocato(l, _cvDocenteId, _cvNome));
+        if (filterCorso.length)   conv = conv.filter(l => filterCorso.includes("c:" + String(l.courseId)));
+        if (filterDocente.length) conv = conv.filter(l => filterDocente.includes(String(l.teacher)));
+        if (filterTipo.length)    conv = conv.filter(() => filterTipo.includes("collettivo"));
+      }
+      if (!extra.length && !conv.length) return visibleLessons;
       if (filterCorso.length)   extra = extra.filter(l => filterCorso.includes("c:" + String(l.courseId)));
       if (filterDocente.length) extra = extra.filter(l => filterDocente.includes(String(l.teacher)));
       if (filterTipo.length)    extra = extra.filter(() => filterTipo.includes("collettivo"));
-      return extra.length ? [...visibleLessons, ...extra] : visibleLessons;
-    }, [visibleLessons, _collInfoLessons, filterCorso, filterDocente, filterTipo]);
+      return (extra.length || conv.length) ? [...visibleLessons, ...conv, ...extra] : visibleLessons;
+    }, [visibleLessons, _collInfoLessons, filterCorso, filterDocente, filterTipo, lessons, role, _cvDocenteId, _cvNome]);
     const handleCollInfoHover = (l, rect) => setCollInfo(prev =>
       (prev && prev.pinned) ? prev : (l ? { lesson: l._collInfoSrc, miei: l._collInfoMiei, rect: rect, pinned: false } : null));
     const handleSelectCal = (l) => {
