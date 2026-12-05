@@ -301,6 +301,30 @@
 
   /* ========== CONCERTI ========== */
   #concerti { background: var(--offwhite); }
+  /* [FM-CHRISTMAS] Sezione "Christmas in Piano — prenota la tua esibizione" */
+  #christmas { background: var(--white); }
+  .xmas-layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.25fr); gap: 48px; max-width: 1100px; margin: 0 auto; align-items: start; }
+  .xmas-layout.no-poster { grid-template-columns: minmax(0,720px); justify-content: center; }
+  .xmas-poster a { display: block; }
+  .xmas-poster img { width: 100%; height: auto; display: block; box-shadow: 0 14px 40px rgba(18,58,122,0.22); border-radius: 4px; }
+  .xmas-testo { color: var(--text); font-size: 1rem; line-height: 1.8; white-space: pre-line; margin-bottom: 28px; }
+  .xmas-testo:empty { display: none; }
+  .xmas-form { background: var(--offwhite); border-top: 4px solid var(--red); padding: 28px 28px 14px; }
+  .xmas-form h3 { font-family: 'Oswald', sans-serif; font-size: 1.15rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--blue-dark); margin-bottom: 18px; }
+  .xmas-form .form-group select {
+    width: 100%; padding: 12px 14px; border: 1px solid var(--gray-light); background: var(--white);
+    color: var(--text); font-family: 'Open Sans', sans-serif; font-size: 0.93rem; outline: none;
+  }
+  .xmas-form .form-group select:focus { border-color: var(--blue); }
+  .xmas-consent { display: flex; gap: 10px; align-items: flex-start; font-size: 0.8rem; color: var(--gray); line-height: 1.5; margin-bottom: 18px; }
+  .xmas-consent input { margin-top: 3px; flex-shrink: 0; }
+  .xmas-consent a { color: var(--blue); }
+  @media (max-width: 900px) {
+    .xmas-layout { grid-template-columns: 1fr; gap: 32px; }
+    .xmas-poster { max-width: 480px; margin: 0 auto; }
+    .xmas-form { padding: 22px 18px 8px; }
+  }
+
   .concerti-grid {
     max-width: 1200px; margin: 0 auto;
     display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
@@ -748,6 +772,7 @@
     <li id="nav-complementari"><a onclick="scrollToSection('complementari')">Complementari</a></li>
     <li id="nav-attivita"><a onclick="scrollToSection('attivita')">Attività</a></li>
     <li id="nav-concerti"><a onclick="scrollToSection('concerti')">Concerti</a></li>
+    <li id="nav-christmas" style="display:none"><a onclick="scrollToSection('christmas')">Christmas in Piano</a></li>
     <li id="nav-social"><a onclick="scrollToSection('social')">Gallery</a></li>
     <li id="nav-contatti"><a onclick="scrollToSection('contatti')">Contatti</a></li>
     <li id="nav-area"><a class="btn-accedi" onclick="scrollToSection('area-riservata')">Area Riservata</a></li>
@@ -764,6 +789,7 @@
   <a id="mnav-complementari" onclick="scrollToSection('complementari'); closeMobileMenu()">Complementari</a>
   <a id="mnav-attivita" onclick="scrollToSection('attivita'); closeMobileMenu()">Attività</a>
   <a id="mnav-concerti" onclick="scrollToSection('concerti'); closeMobileMenu()">Concerti</a>
+  <a id="mnav-christmas" style="display:none" onclick="scrollToSection('christmas'); closeMobileMenu()">Christmas in Piano</a>
   <a id="mnav-social" onclick="scrollToSection('social'); closeMobileMenu()">Gallery</a>
   <a id="mnav-contatti" onclick="scrollToSection('contatti'); closeMobileMenu()">Contatti</a>
   <a onclick="scrollToSection('area-riservata'); closeMobileMenu()">Area Riservata</a>
@@ -1062,6 +1088,51 @@
 </section>
 
 <!-- COMPLEMENTARI -->
+<!-- CHRISTMAS IN PIANO — prenotazione esibizioni [FM-CHRISTMAS] (nascosta finché l'admin non la attiva) -->
+<section id="christmas" style="display:none">
+  <div class="section-header">
+    <span class="section-eyebrow">Concerto di Natale</span>
+    <h2 class="section-title">Christmas in Piano <span class="accent">II edizione</span> <span style="display:block;margin-top:8px;font-size:0.62em;letter-spacing:0.12em;">prenota la tua esibizione</span></h2>
+    <div class="section-bar"></div>
+  </div>
+  <div class="xmas-layout no-poster" id="xmas-layout">
+    <div class="xmas-poster" id="xmas-poster" style="display:none"></div>
+    <div class="xmas-body">
+      <div class="xmas-testo" id="xmas-testo"></div>
+      <div class="xmas-form">
+        <h3>Prenota la tua esibizione</h3>
+        <form id="xmas-form" onsubmit="return false;">
+          <div class="form-group"><label for="xm-nome">Nome e cognome *</label><input type="text" id="xm-nome" maxlength="120" autocomplete="name" required></div>
+          <div class="form-row">
+            <div class="form-group"><label for="xm-eta">Età *</label><input type="number" id="xm-eta" min="3" max="110" inputmode="numeric" required></div>
+            <div class="form-group"><label for="xm-livello">Livello pianistico *</label>
+              <select id="xm-livello" required>
+                <option value="">— seleziona —</option>
+                <option>Principiante</option>
+                <option>Intermedio</option>
+                <option>Avanzato</option>
+                <option>Professionista</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group"><label for="xm-brano">Brano che suonerai *</label><input type="text" id="xm-brano" maxlength="160" placeholder="Titolo e autore" required></div>
+          <div class="form-row">
+            <div class="form-group"><label for="xm-email">Email *</label><input type="email" id="xm-email" maxlength="160" autocomplete="email" placeholder="nome@email.it" required></div>
+            <div class="form-group"><label for="xm-telefono">Telefono (facoltativo)</label><input type="tel" id="xm-telefono" maxlength="30" autocomplete="tel" inputmode="tel" placeholder="+39 …"></div>
+          </div>
+          <div class="form-group"><label for="xm-citta">Città di residenza (facoltativo)</label><input type="text" id="xm-citta" maxlength="80" autocomplete="address-level2"></div>
+          <div class="form-group"><label for="xm-descrizione">Breve descrizione del performer (facoltativo)</label><textarea id="xm-descrizione" maxlength="800" placeholder="Raccontaci chi sei, da quanto suoni, le tue esperienze…"></textarea></div>
+          <input type="text" id="xm-website" name="website" autocomplete="off" tabindex="-1" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0;" aria-hidden="true">
+          <p style="font-size:11px;color:var(--gray);margin:-4px 0 12px;">* campi obbligatori</p>
+          <label class="xmas-consent"><input type="checkbox" id="xm-privacy" required><span>Ho letto l'<a href="privacy.html" target="_blank" rel="noopener">informativa sulla privacy</a> e acconsento al trattamento dei dati inseriti per l'organizzazione dell'evento. Per i minori la richiesta va compilata da un genitore o tutore.</span></label>
+          <div id="xm-status" style="display:none;font-size:13px;padding:10px 12px;border-radius:6px;margin-bottom:14px;"></div>
+          <button type="submit" class="btn-primary" id="xm-submit" style="width:100%;padding:14px;margin-bottom:14px;" onclick="sendChristmasForm()">Invia la prenotazione</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section id="complementari">
   <div class="section-header">
     <span class="section-eyebrow">Crescita a 360°</span>
@@ -1671,6 +1742,59 @@
     }
   };
 
+  // ── [FM-CHRISTMAS] Prenotazione esibizione: invia via Edge Function (Resend) ────────
+  window.sendChristmasForm = async function() {
+    const btn = document.getElementById('xm-submit');
+    const statusEl = document.getElementById('xm-status');
+    const showStatus = (msg, ok) => {
+      statusEl.textContent = msg;
+      statusEl.style.display = 'block';
+      statusEl.style.background = ok ? 'rgba(46,160,90,0.14)' : 'rgba(220,70,70,0.14)';
+      statusEl.style.color = ok ? '#1d7a42' : '#a12626';
+    };
+    const v = id => (document.getElementById(id).value || '').trim();
+    const nome = v('xm-nome'), citta = v('xm-citta'), livello = v('xm-livello');
+    const descrizione = v('xm-descrizione'), brano = v('xm-brano');
+    const email = v('xm-email'), telefono = v('xm-telefono');
+    const eta = parseInt(v('xm-eta'), 10);
+    const website = document.getElementById('xm-website').value; // honeypot
+
+    // Obbligatori: nome e cognome, età, livello, brano, email. Facoltativi: telefono, città, descrizione.
+    if (!nome || !livello || !brano || !email || !Number.isFinite(eta)) { showStatus('Compila i campi obbligatori: nome e cognome, età, livello, brano, email.', false); return; }
+    if (eta < 3 || eta > 110) { showStatus('Inserisci un\'età valida.', false); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showStatus('Inserisci un\'email valida.', false); return; }
+    if (telefono && (!/^[0-9+()\-.\s]{6,30}$/.test(telefono) || telefono.replace(/\D/g, '').length < 6)) { showStatus('Il numero di telefono non sembra valido (usa solo cifre, spazi, + e -).', false); return; }
+    if (!document.getElementById('xm-privacy').checked) { showStatus('Per inviare devi accettare l\'informativa sulla privacy.', false); return; }
+
+    btn.disabled = true;
+    const originalLabel = btn.textContent;
+    btn.textContent = 'Invio in corso...';
+    statusEl.style.display = 'none';
+    try {
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/send-christmas-booking`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_KEY}`, 'apikey': SUPABASE_KEY },
+        body: JSON.stringify({ nome, eta, email, telefono, citta, livello, descrizione, brano, website }),
+      });
+      const rawText = await res.text();
+      let out = {};
+      try { out = JSON.parse(rawText); } catch { /* risposta non JSON */ }
+      if (!res.ok) {
+        console.error('[FM christmas] invio fallito', { http_status: res.status, risposta_grezza: rawText });
+        showStatus(`Invio non riuscito: ${out.error || out.message || 'errore ' + res.status}`, false);
+        return;
+      }
+      showStatus('Prenotazione inviata! Ti contatteremo presto per confermare la tua esibizione.', true);
+      document.getElementById('xmas-form').reset();
+    } catch (e) {
+      console.error('[FM christmas] errore di rete/fetch', e);
+      showStatus('Errore di rete: riprova più tardi o scrivici dalla sezione Contatti.', false);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = originalLabel;
+    }
+  };
+
   // ── Carosello SOCIAL: frecce, puntini, drag col mouse, swipe touch nativo ──
   // Esposta su window: l'intero script gira dentro una IIFE, e l'onclick="scrollGallery(...)"
   // nell'HTML cerca la funzione nello scope globale, non in quello dello script.
@@ -1787,9 +1911,11 @@
       social:         ['nav-social', 'mnav-social'],
       contatti:       ['nav-contatti', 'mnav-contatti'],
       'area-riservata': ['nav-area', 'mnav-area'],
+      christmas:      ['nav-christmas', 'mnav-christmas'],
     };
+    const NAV_OPT_IN = ['christmas']; // [FM-CHRISTMAS] voci che compaiono solo se l'admin le attiva esplicitamente
     Object.entries(NAV_MAP).forEach(([key, ids]) => {
-      const visible = nav[key] !== false;
+      const visible = NAV_OPT_IN.includes(key) ? nav[key] === true : nav[key] !== false;
       ids.forEach(id => {
         const el2 = document.getElementById(id);
         if (el2) el2.style.display = visible ? '' : 'none';
@@ -1799,24 +1925,50 @@
 
   function applySezioni(vis, ordine) {
     // Visibilità
-    const IDS = ['home','corsi','attivita','concerti','complementari','social','area-riservata','contatti'];
+    const IDS = ['home','corsi','attivita','concerti','christmas','complementari','social','area-riservata','contatti'];
+    const OPT_IN = ['christmas']; // [FM-CHRISTMAS] nascosta finché l'admin non la rende visibile
     IDS.forEach(id => {
       const sec = document.getElementById(id);
-      if (sec) sec.style.display = (vis[id] === false) ? 'none' : '';
+      if (!sec) return;
+      const visibile = OPT_IN.includes(id) ? vis[id] === true : vis[id] !== false;
+      sec.style.display = visibile ? '' : 'none';
     });
     if (el('stats-box')) el('stats-box').style.display = (vis.stats_box === false) ? 'none' : '';
-    // Ordine
+    // Ordine (se l'ordine salvato non conosce ancora 'christmas', va subito dopo 'concerti')
     const footer = document.querySelector('footer');
     if (footer && ordine && ordine.length) {
-      ordine.forEach(id => {
+      const ord = ordine.slice();
+      if (!ord.includes('christmas')) {
+        const i = ord.indexOf('concerti');
+        if (i >= 0) ord.splice(i + 1, 0, 'christmas'); else ord.push('christmas');
+      }
+      ord.forEach(id => {
         const sec = document.getElementById(id);
         if (sec) document.body.insertBefore(sec, footer);
       });
     }
   }
 
+  // [FM-CHRISTMAS] testo + locandina della sezione, scritti/caricati dall'admin (sito_config)
+  function applyChristmas(cfg) {
+    const t = el('xmas-testo'); const poster = el('xmas-poster'); const layout = el('xmas-layout');
+    if (!t || !poster || !layout) return;
+    t.textContent = cfg.christmas_testo || '';
+    const url = (cfg.christmas_locandina || '').trim();
+    if (/^https?:\/\//i.test(url)) {
+      poster.innerHTML = '';
+      const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener';
+      const img = document.createElement('img'); img.src = url; img.alt = 'Locandina Christmas in Piano II edizione'; img.loading = 'lazy';
+      a.appendChild(img); poster.appendChild(a);
+      poster.style.display = ''; layout.classList.remove('no-poster');
+    } else {
+      poster.innerHTML = ''; poster.style.display = 'none'; layout.classList.add('no-poster');
+    }
+  }
+
   function applyTesti(cfg) {
     applyNavVisibility(cfg);
+    applyChristmas(cfg);
     if (el('hero-sub') && cfg.hero_sub) el('hero-sub').textContent = cfg.hero_sub;
     if (el('hero-desc') && cfg.hero_desc) el('hero-desc').textContent = cfg.hero_desc;
     if (el('footer-testo') && cfg.footer_testo) el('footer-testo').textContent = cfg.footer_testo;

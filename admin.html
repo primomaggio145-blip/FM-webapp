@@ -655,6 +655,9 @@
       <div class="sidebar-item" onclick="showPanel('attivita')">
         <span class="sidebar-item-icon">🎭</span> Attività Interne
       </div>
+      <div class="sidebar-item" onclick="showPanel('christmas')">
+        <span class="sidebar-item-icon">🎄</span> Christmas in Piano
+      </div>
     </div>
     <div class="sidebar-section">
       <div class="sidebar-section-label">Impostazioni</div>
@@ -1015,6 +1018,35 @@
           </div>
         </div>
         <button class="btn-save" onclick="saveTesti()" style="padding:13px 36px;">Salva Testi</button>
+      </div>
+    </div>
+
+    <!-- CHRISTMAS IN PIANO [FM-CHRISTMAS] -->
+    <div class="panel" id="panel-christmas">
+      <div class="panel-header">
+        <h2>🎄 Christmas in Piano — II edizione</h2>
+        <p>Sezione "prenota la tua esibizione" del sito: scrivi il testo e carica la locandina. Il modulo di prenotazione arriva via email all'indirizzo indicato in Contatti &amp; Orari (“Email dove ricevere le richieste”). La sezione resta nascosta finché non la rendi visibile da <strong>Visibilità</strong>, dove puoi anche spostarla.</p>
+      </div>
+      <div class="testi-form">
+        <div class="section-card">
+          <h3>📝 Testo della sezione</h3>
+          <div class="form-group">
+            <label>Testo (le andate a capo vengono mantenute)</label>
+            <textarea id="xmas-testo" rows="8" placeholder="Data, luogo, come funziona la prenotazione, regole di partecipazione…"></textarea>
+          </div>
+        </div>
+        <div class="section-card">
+          <h3>🖼 Locandina</h3>
+          <div id="xmas-prev-wrap" style="display:none;margin-bottom:14px;">
+            <img id="xmas-prev" alt="Anteprima locandina" style="max-width:240px;width:100%;height:auto;border:1px solid #ddd;display:block;">
+          </div>
+          <div id="xmas-prev-empty" style="font-size:12px;color:#999;margin-bottom:12px;">Nessuna locandina caricata.</div>
+          <input type="file" id="xmas-file" accept="image/*" style="display:none" onchange="uploadLocandinaChristmas(this.files[0]); this.value='';">
+          <button class="btn-save" type="button" onclick="document.getElementById('xmas-file').click()" style="padding:10px 22px;">⬆ Carica locandina</button>
+          <button type="button" id="xmas-rm" onclick="rimuoviLocandinaChristmas()" style="display:none;margin-left:8px;padding:10px 18px;border:1px solid #e74c3c;background:#fff;color:#e74c3c;border-radius:6px;cursor:pointer;">Rimuovi</button>
+          <div style="font-size:11px;color:#999;margin-top:10px;">Immagine JPG/PNG. L'upload è immediato; le immagini molto pesanti vengono ridimensionate automaticamente.</div>
+        </div>
+        <button class="btn-save" onclick="saveChristmas()" style="padding:13px 36px;">Salva Christmas in Piano</button>
       </div>
     </div>
 
@@ -1390,6 +1422,7 @@ async function loadDataFromSupabase() {
     orari_note: cfg.contatti_orari_note || '', fb_url: cfg.fb_url || '#', ig_url: cfg.ig_url || '#',
     form_destinatario: cfg.contatti_form_destinatario || ''
   };
+  DATA.christmas = { testo: cfg.christmas_testo || '', locandina: cfg.christmas_locandina || '' }; // [FM-CHRISTMAS]
   try { DATA.sezioni = JSON.parse(cfg.sezioni_visibili || '{}'); } catch(e) { DATA.sezioni = {}; }
   try { DATA.ordine  = JSON.parse(cfg.sezioni_ordine  || '[]'); } catch(e) { DATA.ordine  = []; }
   try { DATA.nav     = JSON.parse(cfg.nav_visibili    || '{}'); } catch(e) { DATA.nav  = {}; }
@@ -1525,6 +1558,8 @@ async function saveDataToSupabase() {
     { chiave: 'contatti_orari_sab', valore: ct.orari_sab || '' },
     { chiave: 'contatti_orari_note',valore: ct.orari_note || '' },
     { chiave: 'contatti_form_destinatario', valore: ct.form_destinatario || '' },
+    { chiave: 'christmas_testo',       valore: (DATA.christmas && DATA.christmas.testo) || '' },
+    { chiave: 'christmas_locandina',   valore: (DATA.christmas && DATA.christmas.locandina) || '' },
     { chiave: 'sezioni_visibili',   valore: JSON.stringify(DATA.sezioni || {}) },
     { chiave: 'sezioni_ordine',     valore: JSON.stringify(DATA.ordine || []) },
     { chiave: 'nav_visibili',       valore: JSON.stringify(DATA.nav || {}) },
@@ -1670,10 +1705,96 @@ async function toggleItem(section, idx) {
   }
 }
 
+// ═════════ [FM-CHRISTMAS] Christmas in Piano ═════════
+// Sezioni "opt-in": nascoste finché l'admin non le rende visibili esplicitamente (come index.html)
+function SEZIONI_OPT_IN_LIST() { return ['christmas']; }
+function sezioneVisibile(key) {
+  const v = (DATA.sezioni || {})[key];
+  return SEZIONI_OPT_IN_LIST().includes(key) ? v === true : v !== false;
+}
+function navVisibile(key) {
+  const v = (DATA.nav || {})[key];
+  return SEZIONI_OPT_IN_LIST().includes(key) ? v === true : v !== false;
+}
+// L'ordine già salvato su Supabase non conosce 'christmas': lo aggiunge subito dopo 'concerti'
+function ensureOrdineChristmas() {
+  if (!Array.isArray(DATA.ordine) || !DATA.ordine.length) return;
+  if (DATA.ordine.includes('christmas')) return;
+  const i = DATA.ordine.indexOf('concerti');
+  if (i >= 0) DATA.ordine.splice(i + 1, 0, 'christmas'); else DATA.ordine.push('christmas');
+}
+function loadChristmas() {
+  if (!DATA.christmas) DATA.christmas = { testo: '', locandina: '' };
+  document.getElementById('xmas-testo').value = DATA.christmas.testo || '';
+  aggiornaAnteprimaChristmas();
+}
+function aggiornaAnteprimaChristmas() {
+  const url = (DATA.christmas && DATA.christmas.locandina) || '';
+  document.getElementById('xmas-prev-wrap').style.display = url ? '' : 'none';
+  document.getElementById('xmas-prev-empty').style.display = url ? 'none' : '';
+  document.getElementById('xmas-rm').style.display = url ? '' : 'none';
+  if (url) document.getElementById('xmas-prev').src = url;
+}
+async function saveChristmas() {
+  if (!DATA.christmas) DATA.christmas = { testo: '', locandina: '' };
+  DATA.christmas.testo = document.getElementById('xmas-testo').value;
+  await saveData();
+}
+// Ridimensiona le immagini pesanti (> 1,5 MB) a max 1800 px in JPEG, per non appesantire il sito
+function ridimensionaImmagine(file) {
+  return new Promise(resolve => {
+    if (file.size <= 1.5 * 1024 * 1024) { resolve(file); return; }
+    const img = new Image(); const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const max = 1800; const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob(b => resolve(b || file), 'image/jpeg', 0.88);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+    img.src = url;
+  });
+}
+async function uploadLocandinaChristmas(file) {
+  if (!file) return;
+  if (!db) { showToast('Supabase non connesso', true); return; }
+  if (!/^image\//.test(file.type)) { showToast('Seleziona un file immagine (JPG o PNG)', true); return; }
+  if (file.size > 25 * 1024 * 1024) { showToast('Immagine troppo grande (max 25 MB)', true); return; }
+  showToast('Caricamento locandina in corso...');
+  try {
+    const blob = await ridimensionaImmagine(file);
+    const isJpg = blob.type === 'image/jpeg';
+    const ext = isJpg ? 'jpg' : ((file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '') || 'png');
+    const path = `christmas/locandina-${Date.now()}.${ext}`;
+    const { error: upErr } = await db.storage.from('social-media').upload(path, blob, {
+      cacheControl: '3600', upsert: true, contentType: blob.type || file.type || 'image/jpeg',
+    });
+    if (upErr) throw upErr;
+    const { data: pub } = db.storage.from('social-media').getPublicUrl(path);
+    if (!DATA.christmas) DATA.christmas = { testo: '', locandina: '' };
+    DATA.christmas.locandina = pub.publicUrl;
+    DATA.christmas.testo = document.getElementById('xmas-testo').value; // non perdere il testo in corso di scrittura
+    aggiornaAnteprimaChristmas();
+    await saveData();
+    showToast('✓ Locandina caricata');
+  } catch (e) {
+    console.error(e);
+    showToast('Errore upload: ' + (e.message || e), true);
+  }
+}
+async function rimuoviLocandinaChristmas() {
+  if (!confirm('Rimuovere la locandina dal sito?')) return;
+  DATA.christmas.locandina = '';
+  DATA.christmas.testo = document.getElementById('xmas-testo').value;
+  aggiornaAnteprimaChristmas();
+  await saveData();
+}
+
 async function toggleSezione(key) {
   try {
     if (!DATA.sezioni) DATA.sezioni = {};
-    const attuale = DATA.sezioni[key] !== false;
+    const attuale = sezioneVisibile(key);
     DATA.sezioni[key] = !attuale;
     await saveData();
     renderVisibilita();
@@ -2095,6 +2216,7 @@ function renderVisibilita() {
     'corsi':         { icon:'🎹', nome:'Corsi Principali',    desc:'I 6 strumenti principali' },
     'attivita':      { icon:'🎭', nome:'Attività Interne',    desc:'Ensemble, saggi, workshop...' },
     'concerti':      { icon:'🎼', nome:'Concerti & Eventi',   desc:'Calendario eventi' },
+    'christmas':     { icon:'🎄', nome:'Christmas in Piano',  desc:'II edizione — prenota la tua esibizione (nascosta finché non la attivi)' },
     'complementari': { icon:'📖', nome:'Corsi Complementari', desc:'Gli 8 corsi extra' },
     'social':        { icon:'📸', nome:'Galleria Social',     desc:'Feed social e community' },
     'area-riservata':{ icon:'🔑', nome:'Area Riservata',      desc:'Accesso webapp/login' },
@@ -2107,6 +2229,7 @@ function renderVisibilita() {
     'attivita': [], // le attività individuali sono gestite sotto
   };
 
+  ensureOrdineChristmas();
   const S = DATA.sezioni || {};
   const ordine = DATA.ordine || Object.keys(SEZIONI_META);
   const container = document.getElementById('sezioni-vis-grid');
@@ -2116,7 +2239,7 @@ function renderVisibilita() {
   ordine.forEach((key, idx) => {
     const meta = SEZIONI_META[key];
     if (!meta) return;
-    const on = S[key] !== false;
+    const on = sezioneVisibile(key);
     const fixed = !!meta.fixed;
     const subs = SUB_SEZIONI[key] || [];
 
@@ -2244,7 +2367,7 @@ function updateLastSave() {
 }
 
 // ─────────────── NAVIGATION ───────────────
-const panelTitles = { dashboard:'Dashboard', corsi:'Corsi Principali', complementari:'Corsi Complementari', concerti:'Concerti & Eventi', contatti:'Contatti & Orari', testi:'Testi del Sito', visibilita:'Ordine & Visibilità', social:'Social & Gallery', attivita:'Attività Interne', menu:'Menu Navigazione' };
+const panelTitles = { dashboard:'Dashboard', corsi:'Corsi Principali', complementari:'Corsi Complementari', concerti:'Concerti & Eventi', contatti:'Contatti & Orari', testi:'Testi del Sito', visibilita:'Ordine & Visibilità', social:'Social & Gallery', attivita:'Attività Interne', christmas:'Christmas in Piano II edizione', menu:'Menu Navigazione' };
 function showPanel(id) {
   document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.sidebar-item').forEach(i => i.classList.remove('active'));
@@ -2260,6 +2383,7 @@ function showPanel(id) {
   if (id === 'visibilita') renderVisibilita();
   if (id === 'social') loadSocial();
   if (id === 'attivita') renderAttivitaStandalone();
+  if (id === 'christmas') loadChristmas();
   if (id === 'menu') renderMenuNav();
   updateStats();
 }
@@ -2293,6 +2417,7 @@ function renderAll() {
       { titolo:'Coro Associativo', desc:"Il coro misto aperto a tutti i livelli.", visible:true },
     ];
   }
+  ensureOrdineChristmas();
   if (needsSave) saveData();
   renderCorsi(); renderComp(); renderConcerti();
   loadContatti(); loadTesti();
@@ -2601,6 +2726,7 @@ const NAV_VOCI = [
   { key:'corsi',          label:'Corsi',          desc:'Link alla sezione Corsi Principali' },
   { key:'attivita',       label:'Attività',        desc:'Link alla sezione Attività Interne' },
   { key:'concerti',       label:'Concerti',        desc:'Link alla sezione Concerti & Eventi' },
+  { key:'christmas',      label:'Christmas in Piano', desc:'Link alla sezione Christmas in Piano (nascosto finché non lo attivi)' },
   { key:'complementari',  label:'Complementari',   desc:'Link alla sezione Corsi Complementari' },
   { key:'social',         label:'Gallery',         desc:'Link alla sezione Social & Gallery' },
   { key:'contatti',       label:'Contatti',        desc:'Link alla sezione Contatti' },
@@ -2618,7 +2744,7 @@ function renderMenuNav() {
   </div>
   <div style="display:flex;flex-direction:column;gap:10px;">`;
   NAV_VOCI.forEach(voce => {
-    const vis = DATA.nav[voce.key] !== false;
+    const vis = navVisibile(voce.key);
     html += `
     <div style="background:#fff;border:1px solid ${vis?'#c7d7f0':'#f5c6c6'};border-left:4px solid ${vis?'#1a4fa0':'#e74c3c'};
                 border-radius:0;padding:14px 20px;display:flex;align-items:center;gap:16px;
@@ -2628,7 +2754,7 @@ function renderMenuNav() {
                     text-transform:uppercase;letter-spacing:.04em;">${voce.label}</div>
         <div style="font-size:12px;color:#9ca3af;margin-top:2px;">${voce.desc}</div>
       </div>
-      <button onclick="DATA.nav['${voce.key}']=!((DATA.nav['${voce.key}']!==false));renderMenuNav()"
+      <button onclick="DATA.nav['${voce.key}']=!navVisibile('${voce.key}');renderMenuNav()"
         style="padding:8px 18px;border:1.5px solid ${vis?'#1a4fa0':'#e74c3c'};
                background:${vis?'#eef2fb':'#fef2f2'};color:${vis?'#1a4fa0':'#e74c3c'};
                border-radius:6px;cursor:pointer;font-size:13px;font-weight:700;font-family:'Oswald',sans-serif;
