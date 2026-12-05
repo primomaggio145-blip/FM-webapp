@@ -2768,39 +2768,8 @@ if ('serviceWorker' in navigator) {
       try { if (window.FM_SUONO_MSG && Date.now() - (window.__fmSuonoMsgTs || 0) > 5000) window.FM_SUONO_MSG.play(); } catch (e) {}
       return;
     }
-    if (event.data?.type === 'SW_UPDATED') {
-      // Mostra banner di aggiornamento non invasivo
-      const existing = document.getElementById('__fm_update_banner__');
-      if (existing) return; // già mostrato
-      const banner = document.createElement('div');
-      banner.id = '__fm_update_banner__';
-      banner.style.cssText = [
-        'position:fixed','bottom:80px','left:50%','transform:translateX(-50%)',
-        'z-index:99998','background:#1a4fa0','color:#fff',
-        'padding:12px 20px','border-radius:12px',
-        'font-family:Open Sans,sans-serif','font-size:13px','font-weight:600',
-        'display:flex','align-items:center','gap:12px',
-        'box-shadow:0 4px 20px rgba(0,0,0,0.3)',
-        'white-space:nowrap','cursor:pointer',
-      ].join(';');
-      banner.innerHTML = `
-        <span>🔄 Nuova versione disponibile</span>
-        <button onclick="window.location.reload()" style="
-          background:rgba(255,255,255,0.2);border:1px solid rgba(255,255,255,0.4);
-          color:#fff;padding:5px 12px;border-radius:8px;cursor:pointer;
-          font-family:inherit;font-size:12px;font-weight:700">
-          Aggiorna ora
-        </button>
-        <button onclick="document.getElementById('__fm_update_banner__')?.remove()" style="
-          background:none;border:none;color:rgba(255,255,255,0.6);
-          cursor:pointer;font-size:18px;padding:0;line-height:1">
-          ×
-        </button>
-      `;
-      document.body.appendChild(banner);
-      // Auto-rimozione dopo 30 secondi
-      setTimeout(() => banner.remove(), 30000);
-    }
+    // [FM-FIX-BANNER-AGGIORNA] SW_UPDATED è gestito SOLO da webapp.html (aggiornaQuandoLibero): un unico avviso, che salva prima i dati
+    // e non interrompe chi sta lavorando. Il vecchio banner blu qui duplicava l'avviso e usava un reload() secco.
   });
 }
 

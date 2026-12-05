@@ -263,13 +263,31 @@
       ];
       const versioniIniziali = {};
       let primaLettura = true;
+      // [FM-FIX-BANNER-AGGIORNA] Falsi positivi evitati:
+      //  - Last-Modified ed ETag NON si mescolano più (prima `last-modified || etag`: se una risposta aveva
+      //    l'uno e la successiva solo l'altro, sembrava un aggiornamento). Si confronta Last-Modified; l'ETag
+      //    solo se Last-Modified manca in entrambe le letture, normalizzato (senza W/ e virgolette).
+      //  - una differenza conta solo se CONFERMATA da una seconda lettura con lo stesso nuovo valore
+      //    (le CDN a volte servono per un attimo una copia diversa da nodi diversi).
+      const inAttesaConferma = {};
 
       async function leggiVersione(file) {
         try {
           const res = await fetch(file, { method: 'HEAD', cache: 'no-store' });
-          return res.headers.get('last-modified') || res.headers.get('etag') || null;
+          if (!res.ok) return null;
+          const lm = res.headers.get('last-modified');
+          const et = (res.headers.get('etag') || '').replace(/^W\//, '').replace(/"/g, '');
+          if (!lm && !et) return null;
+          return { lm: lm || null, et: et || null };
         } catch (e) { return null; }
       }
+      function cambiata(base, att) {
+        if (!base || !att) return null;               // dato mancante: non è un aggiornamento
+        if (base.lm && att.lm) return base.lm !== att.lm;
+        if (!base.lm && !att.lm && base.et && att.et) return base.et !== att.et;
+        return null;                                  // intestazioni non confrontabili
+      }
+      function chiave(v) { return v ? (v.lm || v.et) : ''; }
 
       async function controllaAggiornamenti() {
         const risultati = await Promise.all(MODULI_DA_CONTROLLARE.map(leggiVersione));
@@ -278,17 +296,24 @@
           primaLettura = false;
           return;
         }
+        let daConfermare = false;
         for (let i = 0; i < MODULI_DA_CONTROLLARE.length; i++) {
           const file = MODULI_DA_CONTROLLARE[i];
-          const vAttuale = risultati[i];
-          // Se la rete non risponde per questo file (null), non consideriamo un
-          // aggiornamento — evita falsi positivi durante un hiccup di connessione
-          if (vAttuale && versioniIniziali[file] && vAttuale !== versioniIniziali[file]) {
+          const att = risultati[i];
+          // baseline mancante (rete assente alla prima lettura): la si completa senza segnalare nulla
+          if (!versioniIniziali[file] && att) { versioniIniziali[file] = att; continue; }
+          const diff = cambiata(versioniIniziali[file], att);
+          if (diff !== true) { delete inAttesaConferma[file]; continue; }
+          if (inAttesaConferma[file] === chiave(att)) {
             console.log('[FM] Nuova versione rilevata (' + file + ')');
             aggiornaQuandoLibero();
             return;
           }
+          inAttesaConferma[file] = chiave(att);
+          daConfermare = true;
         }
+        // seconda lettura di conferma dopo pochi secondi, senza aspettare i 2 minuti
+        if (daConfermare) setTimeout(controllaAggiornamenti, 15000);
       }
 
       // Prima lettura subito (registra la baseline), poi un controllo ogni 2 minuti.
@@ -312,7 +337,13 @@
   <!-- ── Registrazione Service Worker per PWA ── -->
   <script>
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.addEventListener('controllerchange', aggiornaQuandoLibero);
+      // [FM-FIX-BANNER-AGGIORNA] 'controllerchange' scatta anche alla PRIMA installazione del service worker
+      // (clients.claim): in quel caso non c'è nessuna versione da aggiornare, quindi lo ignoriamo.
+      const _avevaController = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (!_avevaController) return;
+        aggiornaQuandoLibero();
+      });
       // Segnale esplicito ridondante già inviato da service-worker.js su 'activate'
       navigator.serviceWorker.addEventListener('message', function(event) {
         if (event.data && event.data.type === 'SW_UPDATED') aggiornaQuandoLibero();

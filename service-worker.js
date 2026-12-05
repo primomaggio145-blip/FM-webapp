@@ -3,7 +3,7 @@
 //   - app.js, fm_sync.js, supabase_integration.js → NETWORK-FIRST (sempre freschi)
 //   - webapp.html, manifest.json, icone          → NETWORK-FIRST con fallback cache
 //   - API Supabase, font Google (googleapis/gstatic) → solo network, mai cache
-const CACHE_VERSION = 'fm-v16'; // v15: push messaggi WhatsApp riconoscibili (titolo, icona, vibrazione, persistenza).  // v14: promemoria esercizi cliccabile → apre la lezione (deep-link). v13: URL notifica ricostruito sulla base attuale (404 su Android)
+const CACHE_VERSION = 'fm-v17'; // v17: SW_UPDATED solo su vero aggiornamento (non alla prima installazione).  // v16: // v15: push messaggi WhatsApp riconoscibili (titolo, icona, vibrazione, persistenza).  // v14: promemoria esercizi cliccabile → apre la lezione (deep-link). v13: URL notifica ricostruito sulla base attuale (404 su Android)
 
 // File pre-cachati all'install (solo per fallback offline)
 const CACHE_STATIC = [
@@ -22,15 +22,21 @@ self.addEventListener('install', event => {
 
 // ── Activate: rimuove cache vecchie e notifica l'app dell'aggiornamento ───────
 self.addEventListener('activate', event => {
+  // [FM-FIX-BANNER-AGGIORNA] avvisa le schede SOLO se questo è un vero aggiornamento, cioè se esisteva
+  // già una cache di una versione precedente. Alla prima installazione non c'è nulla da aggiornare:
+  // prima l'avviso "Nuova versione disponibile" compariva comunque (installazione nuova, cache pulita dal browser).
+  let eraAggiornamento = false;
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(
-        keys.filter(k => k !== CACHE_VERSION).map(k => caches.delete(k))
-      ))
+      .then(keys => {
+        eraAggiornamento = keys.some(k => k.startsWith('fm-') && k !== CACHE_VERSION);
+        return Promise.all(keys.filter(k => k !== CACHE_VERSION).map(k => caches.delete(k)));
+      })
       .then(() => self.clients.claim())
       .then(() => {
+        if (!eraAggiornamento) return;
         // Notifica tutte le tab aperte che c'è una nuova versione
-        self.clients.matchAll({ type: 'window' }).then(clients => {
+        return self.clients.matchAll({ type: 'window' }).then(clients => {
           clients.forEach(client => {
             client.postMessage({ type: 'SW_UPDATED', version: CACHE_VERSION });
           });
