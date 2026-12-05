@@ -17637,7 +17637,7 @@ const BranoForm = ({initial,onSave,onClose,students:_studBranoIn,concerti:_conce
         return {...p, eventiIds: ids.filter(x=>x!==eventoId)};
       } else {
         // [FM-FIX-BRANO-CONCERTO] default: prima versione che ha allievi collegati (altrimenti la prima)
-        setEventiVersioni(ev => { const i=(p.versioni||[]).findIndex(v=>(v.allievi||[]).length>0); return {...ev, [eventoId]: i>=0?i:0}; });
+        setEventiVersioni(ev => { const i=fmVersioneDefaultBrano(p, (window.__FM_DATA__&&window.__FM_DATA__.lessons)||[], (window.__FM_DATA__&&window.__FM_DATA__.students)||[]); return {...ev, [eventoId]: i}; }); // [FM-FIX-VERSIONE-CONCERTO] default: prima versione con allievi (espliciti o da lezione)
         return {...p, eventiIds: [...ids, eventoId]};
       }
     });

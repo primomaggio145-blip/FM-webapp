@@ -421,11 +421,9 @@ const RepertorioView = ({ brani:propBrani, setBrani:propSetBrani, students:_prop
           const versione = (versioni||[])[vIdx] || {};
           // [FM-FIX-VERSIONE-CONCERTO] nel programma entrano SOLO gli allievi assegnati alla versione scelta
           // (niente fallback su altre versioni, lezioni o repertori degli allievi), senza duplicati
-          const _visti = new Set();
-          const allieviVers = (versione.allievi||[]).filter(a=>{
-            if (!a || a.studentId==null) return false;
-            const k = sid(a.studentId); if (_visti.has(k)) return false; _visti.add(k); return true;
-          }).map(a=>({studentId:a.studentId, studentName:a.studentName||''}));
+          const allieviVers = fmAllieviVersioneBrano(
+            { id: branoId, title: branoTitle, versioni: versioni||[] }, vIdx,
+            (window.__FM_DATA__&&window.__FM_DATA__.lessons)||_lessonsRep||[], _studBranoRepAll||[]);
           if (esistente) {
             // stessa versione già nel programma e versione senza allievi: non cancella quanto già presente
             const stessaVersione = esistente.versioneIdx != null && Number(esistente.versioneIdx)===vIdx;
@@ -999,6 +997,7 @@ const RepertorioView = ({ brani:propBrani, setBrani:propSetBrani, students:_prop
                     const fileCount=(v.spartiti||[]).length+(v.allegati||[]).length+(v.link||[]).length;
                     const label=[selBrano.title,v.strumento||selBrano.strumento,v.tonalita].filter(Boolean).join(' - ')||`Versione ${idx+1}`;
                     const _focus = focusVers!=null && focusVers===idx; // [FM-PREV-BRANO-LINK]
+                    const _allV = fmAllieviVersioneBrano(selBrano, idx, _lessonsRep, _studBranoRepAll); // [FM-FIX-VERSIONE-CONCERTO] esplicit i + da lezione
                     return React.createElement('div',{key:idx,
                         ref: _focus ? (el=>{ if(el && !el.__fmScrolled){ el.__fmScrolled=true; setTimeout(()=>{ try{ el.scrollIntoView({behavior:'smooth',block:'center'}); }catch(e){} },80); } }) : undefined,
                         style:{border:_focus?`2px solid ${C.gold}`:`1px solid ${C.border}`,borderRadius:10,overflow:'hidden',boxShadow:_focus?`0 0 0 3px ${C.gold}22`:'none'}}
@@ -1006,14 +1005,14 @@ const RepertorioView = ({ brani:propBrani, setBrani:propSetBrani, students:_prop
                         , React.createElement('span',{style:{fontWeight:600,fontSize:13,display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}},label
                             , _focus && React.createElement('span',{style:{fontSize:10,fontWeight:600,padding:'2px 8px',borderRadius:20,background:C.goldBg,color:C.gold,border:`1px solid ${C.goldDim}`,letterSpacing:'0.03em'}},'📍 Versione studiata a lezione'))
                         , React.createElement('div',{style:{display:'flex',gap:6,alignItems:'center'}}
-                          , React.createElement('span',{style:{fontSize:11,color:C.textDim}},`${(v.allievi||[]).length} 👤 · ${fileCount} 📎`)
+                          , React.createElement('span',{style:{fontSize:11,color:C.textDim}},`${_allV.length} 👤 · ${fileCount} 📎`)
                         )
                       )
                       , React.createElement('div',{style:{padding:'12px 16px',display:'flex',flexDirection:'column',gap:8}}
                         , (v.link||[]).map((l,li)=>React.createElement('a',{key:li,href:l.url,target:'_blank',rel:'noopener noreferrer',style:{fontSize:12,color:C.blue,display:'flex',alignItems:'center',gap:6}},React.createElement(Ic,{n:'link',size:11,stroke:C.blue}),l.label||l.url))
                         , [...(v.spartiti||[]),...(v.allegati||[])].map((fi,fii)=>React.createElement('a',{key:fi.id||fii,href:fi.fileUrl,target:'_blank',rel:'noopener noreferrer',style:{fontSize:12,color:C.text,display:'flex',alignItems:'center',gap:6,padding:'5px 8px',background:C.surface,borderRadius:6,border:`1px solid ${C.border}`}},React.createElement(Ic,{n:'paperclip',size:11,stroke:C.textMuted}),fi.fileName))
-                        , (v.allievi||[]).length>0 && React.createElement('div',{style:{display:'flex',flexWrap:'wrap',gap:5,marginTop:4}},
-                            (v.allievi||[]).map(a=>React.createElement('span',{key:a.studentId,style:{fontSize:11,padding:'3px 9px',borderRadius:20,background:`${C.teal}18`,color:C.teal,border:`1px solid ${C.tealBorder}`}},a.studentName))
+                        , _allV.length>0 && React.createElement('div',{style:{display:'flex',flexWrap:'wrap',gap:5,marginTop:4}},
+                            _allV.map(a=>React.createElement('span',{key:a.studentId,style:{fontSize:11,padding:'3px 9px',borderRadius:20,background:`${C.teal}18`,color:C.teal,border:`1px solid ${C.tealBorder}`}},a.studentName))
                           )
                       )
                     );
@@ -1268,21 +1267,47 @@ function fmAllieviCollegatiBrano(brano, students, lessons) {
   return out;
 }
 
-// [FM-FIX-VERSIONE-CONCERTO] Allievi della SOLA versione scelta di un brano (mai quelli di altre versioni/lezioni/repertori)
-function fmVersioneDefaultBrano(brano) {
-  const vs = (brano && brano.versioni) || [];
-  const i = vs.findIndex(v => ((v && v.allievi) || []).some(a => a && a.studentId != null));
-  return i >= 0 ? i : 0;
-}
-function fmAllieviVersioneBrano(brano, vIdx) {
-  const v = ((brano && brano.versioni) || [])[vIdx];
+// [FM-FIX-VERSIONE-CONCERTO] Allievi della SOLA versione scelta di un brano (mai quelli di altre versioni).
+// Un allievo appartiene a una versione in due modi, entrambi validi:
+//  1) assegnato esplicitamente nel modal del brano (versione.allievi);
+//  2) il brano gli è stato assegnato in una LEZIONE (modal lezione) scegliendo proprio quella versione
+//     (lezione.repertorioIds + lezione.repertorioVersioni[branoId]). Così il numero di allievi della versione
+//     e i partecipanti passati al concerto coincidono con quelli che vedi nel brano.
+function fmAllieviVersioneBrano(brano, vIdx, lessons, students) {
   const out = [], visti = new Set();
-  ((v && v.allievi) || []).forEach(a => {
-    if (!a || a.studentId == null || visti.has(String(a.studentId))) return;
-    visti.add(String(a.studentId));
-    out.push({ studentId: a.studentId, studentName: a.studentName || '' });
+  if (!brano) return out;
+  const vs = brano.versioni || [];
+  const push = (sid, sname) => { const k = String(sid); if (visti.has(k)) return; visti.add(k); out.push({ studentId: sid, studentName: sname || '' }); };
+  // 1) assegnazione esplicita alla versione
+  const v = vs[vIdx];
+  ((v && v.allievi) || []).forEach(a => { if (a && a.studentId != null) push(a.studentId, a.studentName); });
+  // 2) assegnazione da lezione con QUESTA versione
+  const lista = students || [];
+  const nome = s => (s.name || s.nome || '');
+  const norm = x => String(x || '').toLowerCase().trim();
+  (lessons || []).forEach(l => {
+    if (!l || !(l.repertorioIds || []).some(x => String(x) === String(brano.id))) return;
+    const lv = (l.repertorioVersioni || {})[brano.id];
+    const lvIdx = (lv != null && lv !== '') ? Number(lv) : (vs.length <= 1 ? 0 : null); // versione non indicata e brano con più versioni: ambiguo → escluso
+    if (lvIdx == null || lvIdx !== Number(vIdx)) return;
+    let studs = [];
+    if (Array.isArray(l.students) && l.students.length > 0) {
+      studs = l.students.filter(x => x && x.id != null).map(x => ({ id: x.id, name: x.name || x.nome || '' }));
+    } else {
+      let st = (l.studentId != null && l.studentId !== '') ? lista.find(x => String(x.id) === String(l.studentId)) : null;
+      if (!st && l.student) st = lista.find(x => norm(nome(x)) === norm(l.student));
+      if (st) studs = [{ id: st.id, name: nome(st) }];
+      else if (lista.length === 0 && l.studentId != null && l.studentId !== '') studs = [{ id: l.studentId, name: l.student || '' }];
+    }
+    studs.forEach(x => push(x.id, x.name));
   });
   return out;
+}
+// versione di default per un brano: la prima che ha almeno un allievo (esplicito o da lezione), altrimenti la prima
+function fmVersioneDefaultBrano(brano, lessons, students) {
+  const vs = (brano && brano.versioni) || [];
+  const i = vs.findIndex((v, idx) => fmAllieviVersioneBrano(brano, idx, lessons, students).length > 0);
+  return i >= 0 ? i : 0;
 }
 
 const EventoForm = ({ initial, students, brani:_braniEv, docenti:_docentiEv, onSave, onClose }) => {
@@ -1296,20 +1321,21 @@ const EventoForm = ({ initial, students, brani:_braniEv, docenti:_docentiEv, onS
   const hasProgramma  = ["saggio","concerto","pubblico"].includes(f.tipo);
   const hasPartFacolt = ["workshop","masterclass"].includes(f.tipo);
 
+  const _lezEv = (window.__FM_DATA__&&window.__FM_DATA__.lessons)||[]; // [FM-FIX-VERSIONE-CONCERTO] lezioni: servono per sapere gli allievi di ogni versione
   const addBranoProg = (bid) => {
     if(!bid) return;
     if((f.programma||[]).find(p=>p.branoId===bid)) return;
     const b = braniEv.find(x=>x.id===bid);
     if(!b) return;
     // [FM-FIX-VERSIONE-CONCERTO] entrano SOLO gli allievi della versione scelta (default: prima versione con allievi); rimovibili, altri aggiungibili a mano
-    const vIdx = fmVersioneDefaultBrano(b);
-    const auto = fmAllieviVersioneBrano(b, vIdx);
+    const vIdx = fmVersioneDefaultBrano(b, _lezEv, students);
+    const auto = fmAllieviVersioneBrano(b, vIdx, _lezEv, students);
     set("programma", [...(f.programma||[]), {id:"pb"+Date.now(),branoId:bid,branoTitle:b.title||"",composer:b.composer||"",versioneIdx:vIdx,allievi:auto,docenti:[]}]);
   };
   // [FM-FIX-VERSIONE-CONCERTO] cambio versione di un brano già nel programma: gli allievi diventano quelli della nuova versione (i docenti restano)
   const cambiaVersioneProg = (bid, vIdx) => {
     const b = braniEv.find(x=>x.id===bid); if(!b) return;
-    set("programma",(f.programma||[]).map(p=>p.branoId!==bid ? p : {...p, versioneIdx:vIdx, allievi:fmAllieviVersioneBrano(b,vIdx)}));
+    set("programma",(f.programma||[]).map(p=>p.branoId!==bid ? p : {...p, versioneIdx:vIdx, allievi:fmAllieviVersioneBrano(b,vIdx,_lezEv,students)}));
   };
   const remBranoProg = (bid) => set("programma",(f.programma||[]).filter(p=>p.branoId!==bid));
   const toggleAllievoBrano = (bid,sid,sname) => {
@@ -1409,11 +1435,11 @@ const EventoForm = ({ initial, students, brani:_braniEv, docenti:_docentiEv, onS
                   , (() => {
                       const bC = braniEv.find(b=>b.id===prog.branoId); const vsC = (bC&&bC.versioni)||[];
                       if (vsC.length<2) return null;
-                      const vCur = (prog.versioneIdx!=null && vsC[prog.versioneIdx]) ? prog.versioneIdx : fmVersioneDefaultBrano(bC);
+                      const vCur = (prog.versioneIdx!=null && vsC[prog.versioneIdx]) ? prog.versioneIdx : fmVersioneDefaultBrano(bC,_lezEv,students);
                       return React.createElement('select', {value:vCur, onChange:e=>cambiaVersioneProg(prog.branoId, parseInt(e.target.value)||0),
                           style:{marginTop:4,fontSize:11,padding:'3px 6px',borderRadius:6,border:`1px solid ${C.border}`,background:C.surface,color:C.text,maxWidth:'100%'}}
                         , vsC.map((v,vi)=>React.createElement('option',{key:vi,value:vi},
-                            ([v.strumento||bC.strumento, v.tonalita].filter(Boolean).join(' - ')||('Versione '+(vi+1))) + ' (' + ((v.allievi||[]).length) + ' allievi)'))
+                            ([v.strumento||bC.strumento, v.tonalita].filter(Boolean).join(' - ')||('Versione '+(vi+1))) + ' (' + fmAllieviVersioneBrano(bC,vi,_lezEv,students).length + ' allievi)'))
                       );
                     })()
                 )
@@ -1428,8 +1454,8 @@ const EventoForm = ({ initial, students, brani:_braniEv, docenti:_docentiEv, onS
                   const selAl = prog.allievi||[]; const selDoc = prog.docenti||[];
                   const branoCat = braniEv.find(b=>b.id===prog.branoId) || {id:prog.branoId,title:prog.branoTitle,versioni:[]};
                   // [FM-FIX-VERSIONE-CONCERTO] i "collegati" suggeriti sono solo gli allievi della versione scelta
-                  const _vSelProg = (prog.versioneIdx!=null && (branoCat.versioni||[])[prog.versioneIdx]) ? prog.versioneIdx : fmVersioneDefaultBrano(branoCat);
-                  const collegati = fmAllieviVersioneBrano(branoCat, _vSelProg);
+                  const _vSelProg = (prog.versioneIdx!=null && (branoCat.versioni||[])[prog.versioneIdx]) ? prog.versioneIdx : fmVersioneDefaultBrano(branoCat,_lezEv,students);
+                  const collegati = fmAllieviVersioneBrano(branoCat, _vSelProg, _lezEv, students);
                   const nonInclusi = collegati.filter(c=>!selAl.some(a=>String(a.studentId)===String(c.studentId)));
                   const chip = (key,label,hex,onRem) => React.createElement('span', {key, style:{display:"inline-flex",alignItems:"center",gap:6,padding:"3px 6px 3px 10px",borderRadius:14,fontSize:11,background:hex+"18",border:`1px solid ${hex}`,color:C.text}}
                     , label
@@ -2054,8 +2080,19 @@ const fmSyncLezioneBraniConcerti = async (lesson) => {
       if (row.stato === 'completato' || row.stato === 'annullato') continue;
       const prog = pjArr(row.programma), scal = pjArr(row.scaletta);
       let cambiato = false;
+      // [FM-FIX-VERSIONE-CONCERTO] l'allievo entra nel concerto SOLO se la versione del brano nel programma è quella
+      // scelta nella lezione (versione non indicata = prima versione); le altre versioni dello stesso brano restano intatte
+      const _vOk = p => {
+        const lv = (lesson.repertorioVersioni||{})[p.branoId];
+        const lvN = (lv != null && lv !== '') ? Number(lv) : 0;
+        const pvN = p.versioneIdx != null ? Number(p.versioneIdx) : 0;
+        return lvN === pvN;
+      };
+      const _titoliRow = new Set(titoliNorm);
+      prog.forEach(p => { if (p && ids.includes(String(p.branoId)) && !_vOk(p)) { const t = fmScalNorm(p.branoTitle||p.title); if (t && !prog.some(q => q && q!==p && fmScalNorm(q.branoTitle||q.title)===t && ids.includes(String(q.branoId)) && _vOk(q))) _titoliRow.delete(t); } });
       const nuovoProg = prog.map(p => {
         if (!p || !ids.includes(String(p.branoId))) return p;
+        if (!_vOk(p)) return p;
         const al = [...(p.allievi||[])];
         studs.forEach(s => { if (!al.some(a => a && String(a.studentId)===String(s.id))) al.push({ studentId: s.id, studentName: s.name }); });
         if (al.length === (p.allievi||[]).length) return p;
@@ -2065,7 +2102,7 @@ const fmSyncLezioneBraniConcerti = async (lesson) => {
       let nuovaScal = fmRiallineaScaletta(scal, prog, nuovoProg);
       // voci di scaletta senza corrispondente nel programma (testo libero) con lo stesso titolo del brano
       nuovaScal = nuovaScal.map(it => {
-        if (!it || !titoliNorm.has(fmScalNorm(it.brano))) return it;
+        if (!it || !_titoliRow.has(fmScalNorm(it.brano))) return it;
         const nomi = fmSplitPerformer(it.performer);
         const mancanti = studs.map(s => s.name).filter(n => !nomi.some(x => fmScalNorm(x)===fmScalNorm(n)));
         if (mancanti.length === 0) return it;
