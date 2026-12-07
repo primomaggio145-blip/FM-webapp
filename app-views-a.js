@@ -2393,9 +2393,34 @@ const fmProvaALezione = (prova, evento, ctx) => {
   return { lezione };
 };
 
+// [FM-PROVE-ORDINE] Ordina le prove per data e orario (senza data sempre in fondo). dir: 'asc' | 'desc'
+const fmProveOrdina = (prove, dir) => {
+  const segno = dir === 'desc' ? -1 : 1;
+  return (prove||[]).map((p, i) => ({ p, i })).sort((a, b) => {
+    const da = a.p.data || '', db = b.p.data || '';
+    if (!da && !db) return a.i - b.i;
+    if (!da) return 1;
+    if (!db) return -1;
+    return segno * (da.localeCompare(db) || String(a.p.ora||'').localeCompare(String(b.p.ora||''))) || a.i - b.i;
+  }).map(x => x.p);
+};
+// [FM-PROVE-ORDINE] Raggruppa per giorno mantenendo l'ordine di prima comparsa: [{ key, data, prove:[...] }]
+const fmProveRaggruppa = (prove) => {
+  const out = [], idx = new Map();
+  (prove||[]).forEach(p => {
+    const k = p.data || '__senza';
+    if (!idx.has(k)) { idx.set(k, out.length); out.push({ key:k, data:p.data || '', prove:[] }); }
+    out[idx.get(k)].prove.push(p);
+  });
+  return out;
+};
+
 const ProveTab = ({ evento, students, docenti, courses, lessons, setLessons, onUpdateProve }) => {
   const h = React.createElement;
   const prove = Array.isArray(evento.prove) ? evento.prove : [];
+  const [aperte, setAperte] = React.useState({});   // dettagli aperti per prova (id → true)
+  const [chiusi,  setChiusi]  = React.useState({});   // giorni compressi (data → true)
+  const [dir,     setDir]     = React.useState(null); // ordinamento scelto con il pulsante: null | 'asc' | 'desc'
   const scaletta = (evento.scaletta && evento.scaletta.length > 0) ? evento.scaletta
     : (evento.programma||[]).map(p => ({ brano: p.branoTitle||p.title||'', performer: fmNomiVoceProgramma(p).join(', ') })).filter(x => x.brano);
   const braniScaletta = scaletta.map(s => s.brano).filter(Boolean);
@@ -2406,7 +2431,9 @@ const ProveTab = ({ evento, students, docenti, courses, lessons, setLessons, onU
   const upd = (id, patch) => salva(prove.map(p => p.id === id ? { ...p, ...patch } : p));
   const addProva = () => {
     const ultima = prove[prove.length-1];
-    salva([...prove, { id: uid(), data: '', ora: (ultima && ultima.ora) || '18:00', durata: (ultima && ultima.durata) || 60,
+    const nuovaId = uid();
+    setAperte(o => ({ ...o, [nuovaId]: true }));   // la nuova prova si apre per scegliere subito data e brani
+    salva([...prove, { id: nuovaId, data: '', ora: (ultima && ultima.ora) || '18:00', durata: (ultima && ultima.durata) || 60,
       brani: [], docentiExtra: [], docenteId: '', corsoId: (ultima && ultima.corsoId) || ((fmProvaCorsoDefault(courses)||{}).id || ''),
       sala: (ultima && ultima.sala) || sale[0] || '', lessonId: null }]);
   };
@@ -2449,9 +2476,16 @@ const ProveTab = ({ evento, students, docenti, courses, lessons, setLessons, onU
   const stampa = () => {
     const w = window.fmFinestraStampa({ titolo: 'Prove — ' + (evento.titolo||'') });
     if (!w) { alert('Abilita i popup per stampare'); return; }
-    const righe = prove.slice().sort((a,b) => (a.data||'').localeCompare(b.data||'') || (a.ora||'').localeCompare(b.ora||'')).map(p => {
+    const ordinate = fmProveOrdina(prove, 'asc');
+    const perGiorno = {}; ordinate.forEach(p => { perGiorno[p.data||''] = (perGiorno[p.data||''] || 0) + 1; });
+    const giaStampati = new Set();
+    const righe = ordinate.map(p => {
       const c = calc(p);
-      return '<tr><td>' + fmPEsc(fmtGiorno(p.data)) + '</td><td>' + fmPEsc(p.ora||'') + '</td><td class="c">' + fmPEsc(p.durata||'') + '</td>'
+      // prove dello stesso giorno: la cella GIORNO è unita (rowspan) e compare una sola volta
+      const k = p.data || '';
+      const cellaGiorno = giaStampati.has(k) ? '' : '<td class="g" rowspan="' + perGiorno[k] + '">' + fmPEsc(fmtGiorno(p.data)) + '</td>';
+      giaStampati.add(k);
+      return '<tr>' + cellaGiorno + '<td>' + fmPEsc(p.ora||'') + '</td><td class="c">' + fmPEsc(p.durata||'') + '</td>'
         + '<td>' + (p.brani||[]).map(b => fmPEsc(b)).join('<br>') + '</td>'
         + '<td>' + c.partecipanti.map(x => fmPEsc(fmProvaEtichettaPart(x))).join('<br>') + '</td>'
         + '<td>' + c.docentiConv.map(d => fmPEsc(d.nome)).join('<br>') + '</td></tr>';
@@ -2462,7 +2496,7 @@ const ProveTab = ({ evento, students, docenti, courses, lessons, setLessons, onU
       + 'body{font-family:Arial,Helvetica,sans-serif;color:#1a1a2e;padding:24px;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
       + '.hdr{border-bottom:2px solid #1a4fa0;padding-bottom:10px;margin-bottom:16px}.ttl{font-size:22px;font-weight:700}.sub{font-size:12px;color:#666;margin-top:4px}'
       + 'table{width:100%;border-collapse:collapse;font-size:12px}th{background:#1a4fa0;color:#fff;text-align:left;padding:7px 9px;font-size:11px;letter-spacing:.04em}'
-      + 'td{border:1px solid #cfd6e4;padding:7px 9px;vertical-align:top}td.c{text-align:center}tr{page-break-inside:avoid}tbody tr:nth-child(even){background:#f4f6fb}</style></head><body>'
+      + 'td{border:1px solid #cfd6e4;padding:7px 9px;vertical-align:top}td.c{text-align:center}td.g{font-weight:700;background:#eef2fa}tr{page-break-inside:avoid}</style></head><body>'
       + '<div class="hdr"><div class="ttl">Prove — ' + fmPEsc(evento.titolo) + '</div><div class="sub">' + fmPEsc(dataStr) + (evento.luogo ? ' · ' + fmPEsc(evento.luogo) : '') + '</div></div>'
       + '<table><thead><tr><th>GIORNO</th><th>ORARIO</th><th>DURATA (min)</th><th>BRANO</th><th>PARTECIPANTI</th><th>DOCENTI CONVOCATI</th></tr></thead><tbody>' + righe + '</tbody></table>'
       + '<script>window.onload=function(){window.print()}<\/script></body></html>');
@@ -2472,60 +2506,109 @@ const ProveTab = ({ evento, students, docenti, courses, lessons, setLessons, onU
   const inp = { background:C.bg, border:'1px solid '+C.border, borderRadius:6, color:C.text, fontSize:12, padding:'5px 8px', fontFamily:"'Open Sans',sans-serif" };
   const btn = (extra) => Object.assign({ fontSize:12, padding:'6px 12px', borderRadius:7, border:'1px solid '+C.border, background:C.bg, color:C.text, cursor:'pointer' }, extra||{});
   const th = { textAlign:'left', fontSize:10, letterSpacing:'.06em', textTransform:'uppercase', color:C.textMuted, padding:'8px 10px', borderBottom:'2px solid '+C.border, whiteSpace:'nowrap' };
-  const td = { padding:'10px', verticalAlign:'top', borderBottom:'1px solid '+C.border };
+  const td = { padding:'8px 10px', verticalAlign:'top', borderBottom:'1px solid '+C.border };
+  const lblS = { fontSize:10, color:C.textMuted, letterSpacing:'.06em', textTransform:'uppercase', display:'block', marginBottom:4 };
+  const maiusc = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+  // elenco abbreviato: primi `max` nomi + "+N" (l'elenco completo è nel tooltip e nei dettagli)
+  const riassunto = (nomi, max) => nomi.length === 0 ? h('span', { style:{ fontSize:11, color:C.textDim } }, '—')
+    : h('span', { title:nomi.join(', '), style:{ fontSize:12 } }, nomi.slice(0, max).join(', '), nomi.length > max ? h('span', { style:{ color:C.textMuted } }, ' +' + (nomi.length - max)) : null);
+
+  // ── Ordinamento (pulsante) e raggruppamento per giorno ──
+  const ordina = () => {
+    const next = dir === 'asc' ? 'desc' : 'asc';
+    setDir(next);
+    salva(fmProveOrdina(prove, next));
+  };
+  const gruppi = fmProveRaggruppa(prove);
+  const tuttiChiusi = gruppi.length > 0 && gruppi.every(g => chiusi[g.key]);
+  const toggleTuttiGiorni = () => { const o = {}; if (!tuttiChiusi) gruppi.forEach(g => { o[g.key] = true; }); setChiusi(o); };
+
+  const righeProva = (p) => {
+    const c = calc(p);
+    const principale = fmProvaPrincipale(p, c.docentiConv);
+    const lez = p.lessonId ? (lessons||[]).find(l => String(l.id) === String(p.lessonId)) : null;
+    const altriDoc = (docenti||[]).filter(d => !c.docentiConv.some(x => x.id === String(d.id)));
+    const aperta = !!aperte[p.id];
+    const nomiPart = c.partecipanti.map(x => fmProvaEtichettaPart(x));
+    const nomiDoc = c.docentiConv.map(d => d.nome);
+    const out = [];
+    // riga compatta: orario, durata e riepilogo
+    out.push(h('tr', { key:p.id, style:{ background:aperta ? C.bg : 'transparent' } },
+      h('td', { style:td }, h('input', { type:'time', value:p.ora||'', onChange:e => upd(p.id, { ora:e.target.value }), style:inp })),
+      h('td', { style:td }, h('input', { type:'number', min:5, step:5, value:p.durata||'', onChange:e => upd(p.id, { durata:e.target.value === '' ? '' : Number(e.target.value) }), style:Object.assign({}, inp, { width:64 }) })),
+      h('td', { style:Object.assign({}, td, { minWidth:160 }) },
+        (p.brani||[]).length === 0 ? h('span', { style:{ fontSize:11, color:C.textDim } }, 'nessun brano')
+        : h('div', { style:{ display:'flex', flexWrap:'wrap', gap:4 } }, (p.brani||[]).map((b,i) => h('span', { key:i, style:{ padding:'2px 8px', borderRadius:12, fontSize:11, border:'1px solid '+C.goldDim, background:C.goldBg, color:C.gold } }, b)))),
+      h('td', { style:td }, riassunto(nomiPart, 2)),
+      h('td', { style:td }, riassunto(nomiDoc, 2)),
+      h('td', { style:Object.assign({}, td, { whiteSpace:'nowrap', textAlign:'right' }) },
+        lez ? h('span', { title:'Lezione in calendario', style:{ marginRight:8 } }, '📅') : null,
+        h('button', { onClick:() => setAperte(o => ({ ...o, [p.id]: !o[p.id] })), title:aperta ? 'Nascondi dettagli' : 'Mostra dettagli', style:btn({ padding:'4px 9px', marginRight:4, color:aperta ? C.gold : C.text }) }, aperta ? '▾ Dettagli' : '▸ Dettagli'),
+        h('button', { onClick:() => delProva(p.id), title:'Elimina prova', style:btn({ color:C.red||'#f87171', padding:'4px 9px' }) }, '✕'))));
+    // dettagli (a scomparsa): giorno, scelta brani, elenchi completi, corso/docente/sala
+    if (aperta) out.push(h('tr', { key:p.id + '-d' }, h('td', { colSpan:6, style:Object.assign({}, td, { background:C.bg, padding:'12px 14px' }) },
+      h('div', { style:{ display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(230px, 1fr))', gap:'14px 20px' } },
+        h('div', null, h('span', { style:lblS }, 'Giorno'),
+          h('input', { type:'date', value:p.data||'', onChange:e => upd(p.id, { data:e.target.value }), style:inp }),
+          p.data && h('div', { style:{ fontSize:10, color:C.textMuted, marginTop:3 } }, maiusc(fmtGiorno(p.data)))),
+        h('div', { style:{ gridColumn:'1 / -1' } }, h('span', { style:lblS }, 'Brani da provare (dalla scaletta)'),
+          h('div', { style:{ display:'flex', flexWrap:'wrap', gap:4 } }, braniScaletta.map((b,i) => {
+            const on = (p.brani||[]).some(x => fmScalNorm(x) === fmScalNorm(b));
+            // un brano già scelto in un'altra prova non si può selezionare di nuovo (resta visibile, non cliccabile)
+            const altra = !on ? prove.find(o => o.id !== p.id && (o.brani||[]).some(x => fmScalNorm(x) === fmScalNorm(b))) : null;
+            if (altra) return h('span', { key:i, title:'Già in prova il ' + (altra.data ? new Date(altra.data+'T00:00:00').toLocaleDateString('it-IT') : 'giorno da definire'),
+              style:{ padding:'3px 9px', borderRadius:14, fontSize:11, border:'1px dashed '+C.border, background:C.bg, color:C.textDim, textDecoration:'line-through', cursor:'not-allowed', opacity:.6 } }, b);
+            return h('button', { key:i, type:'button', onClick:() => toggleBrano(p, b),
+              style:{ padding:'3px 9px', borderRadius:14, fontSize:11, cursor:'pointer', border:'1px solid '+(on?C.gold:C.border), background:on?C.goldBg:C.surface, color:on?C.gold:C.textMuted, fontWeight:on?600:400 } }, (on?'✓ ':'') + b);
+          }))),
+        h('div', null, h('span', { style:lblS }, 'Partecipanti (' + nomiPart.length + ')'),
+          nomiPart.length === 0 ? h('span', { style:{ fontSize:11, color:C.textDim } }, '—') : nomiPart.map((n,i) => h('div', { key:i, style:{ fontSize:12 } }, n))),
+        h('div', null, h('span', { style:lblS }, 'Docenti convocati (' + nomiDoc.length + ')'),
+          c.docentiConv.map(d => h('div', { key:d.id, style:{ fontSize:12, display:'flex', alignItems:'center', gap:6 } }, d.nome,
+            !d.auto && h('button', { onClick:() => upd(p.id, { docentiExtra:(p.docentiExtra||[]).filter(x => String(x) !== d.id) }), title:'Rimuovi', style:{ border:'none', background:'none', color:C.red||'#f87171', cursor:'pointer', fontSize:11 } }, '✕'))),
+          altriDoc.length > 0 && h('select', { value:'', onChange:e => { if (e.target.value) upd(p.id, { docentiExtra:[...(p.docentiExtra||[]), e.target.value] }); }, style:Object.assign({}, inp, { marginTop:4, fontSize:11 }) },
+            h('option', { value:'' }, '＋ docente'), altriDoc.map(d => h('option', { key:d.id, value:String(d.id) }, d.nome||d.name)))),
+        h('div', null, h('span', { style:lblS }, 'Corso collettivo'),
+          h('select', { value:p.corsoId||'', onChange:e => upd(p.id, { corsoId:e.target.value }), style:inp },
+            collettivi.length === 0 ? h('option', { value:'' }, '— nessun corso collettivo —') : collettivi.map(cc => h('option', { key:cc.id, value:cc.id }, cc.name||cc.nome)))),
+        h('div', null, h('span', { style:lblS }, 'Docente principale'),
+          h('select', { value:principale, onChange:e => upd(p.id, { docenteId:e.target.value }), style:inp },
+            c.docentiConv.length === 0 ? h('option', { value:'' }, '—') : c.docentiConv.map(d => h('option', { key:d.id, value:d.id }, d.nome)))),
+        h('div', null, h('span', { style:lblS }, 'Sala'),
+          h('select', { value:p.sala||'', onChange:e => upd(p.id, { sala:e.target.value }), style:inp }, sale.map(sl => h('option', { key:sl, value:sl }, sl)))),
+        h('div', { style:{ fontSize:11, alignSelf:'end' } },
+          lez ? h('span', { style:{ color:C.gold, fontWeight:600 } }, '📅 in calendario')
+              : (p.lessonId ? h('span', { style:{ color:C.textDim } }, '📅 lezione non più presente (verrà ricreata)') : h('span', { style:{ color:C.textDim } }, 'non ancora in calendario')))))));
+    return out;
+  };
 
   return h('div', { style:{ maxWidth:1500 } },
     h('div', { style:{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:14, flexWrap:'wrap', gap:8 } },
-      h('div', { style:{ fontSize:13, color:C.textMuted } }, prove.length ? prove.length + ' prove' : 'Nessuna prova'),
+      h('div', { style:{ fontSize:13, color:C.textMuted } }, prove.length ? prove.length + (prove.length === 1 ? ' prova' : ' prove') + ' · ' + gruppi.length + (gruppi.length === 1 ? ' giorno' : ' giorni') : 'Nessuna prova'),
       h('div', { style:{ display:'flex', gap:8, flexWrap:'wrap' } },
         h('button', { onClick:addProva, style:btn({ border:'1px solid '+C.goldDim, background:C.goldBg, color:C.gold }) }, '+ Aggiungi prova'),
+        h('button', { onClick:ordina, disabled:prove.length < 2, title:'Ordina le prove per data e orario (clic di nuovo per invertire)', style:btn({ opacity:prove.length < 2 ? .5 : 1 }) },
+          dir === 'asc' ? '↑ Data crescente' : dir === 'desc' ? '↓ Data decrescente' : '↕ Ordina per data'),
+        h('button', { onClick:toggleTuttiGiorni, disabled:!prove.length, title:'Comprimi o espandi tutti i giorni', style:btn({ opacity:prove.length ? 1 : .5 }) }, tuttiChiusi ? '▸ Espandi giorni' : '▾ Comprimi giorni'),
         h('button', { onClick:aggiungiInCalendario, disabled:!prove.length, style:btn({ opacity:prove.length?1:.5 }) }, '📅 Aggiungi lezioni in calendario'),
         h('button', { onClick:stampa, disabled:!prove.length, style:btn({ opacity:prove.length?1:.5 }) }, '🖨 Stampa'))),
     braniScaletta.length === 0 && h('div', { style:{ padding:'12px 14px', borderRadius:8, background:C.goldBg, border:'1px solid '+C.goldDim, color:C.text, fontSize:12, marginBottom:12 } },
       'La scaletta è vuota: compila prima la tab "Scaletta" (o il Programma) per poter scegliere i brani da provare.'),
     prove.length === 0 ? h('div', { style:{ textAlign:'center', padding:'40px 0', color:C.textDim, fontSize:13 } }, 'Aggiungi le date delle prove e scegli i brani: partecipanti e docenti convocati si ricavano dalla scaletta.')
     : h('div', { style:{ overflowX:'auto', background:C.surface, border:'1px solid '+C.border, borderRadius:10 } },
-      h('table', { style:{ width:'100%', borderCollapse:'collapse', minWidth:980 } },
-        h('thead', null, h('tr', null, ['Giorno','Orario','Durata (min)','Brano','Partecipanti','Docenti convocati',''].map((t,i) => h('th', { key:i, style:th }, t)))),
-        h('tbody', null, prove.map(p => {
-          const c = calc(p);
-          const principale = fmProvaPrincipale(p, c.docentiConv);
-          const lez = p.lessonId ? (lessons||[]).find(l => String(l.id) === String(p.lessonId)) : null;
-          const altriDoc = (docenti||[]).filter(d => !c.docentiConv.some(x => x.id === String(d.id)));
-          return h(React.Fragment, { key:p.id },
-            h('tr', null,
-              h('td', { style:td }, h('input', { type:'date', value:p.data||'', onChange:e => upd(p.id, { data:e.target.value }), style:inp }),
-                p.data && h('div', { style:{ fontSize:10, color:C.textMuted, marginTop:3 } }, fmtGiorno(p.data).split(' ')[0])),
-              h('td', { style:td }, h('input', { type:'time', value:p.ora||'', onChange:e => upd(p.id, { ora:e.target.value }), style:inp })),
-              h('td', { style:td }, h('input', { type:'number', min:5, step:5, value:p.durata||'', onChange:e => upd(p.id, { durata:e.target.value === '' ? '' : Number(e.target.value) }), style:Object.assign({}, inp, { width:70 }) })),
-              h('td', { style:Object.assign({}, td, { minWidth:200 }) },
-                h('div', { style:{ display:'flex', flexWrap:'wrap', gap:4 } }, braniScaletta.map((b,i) => {
-                  const on = (p.brani||[]).some(x => fmScalNorm(x) === fmScalNorm(b));
-                  // un brano già scelto in un'altra prova non si può selezionare di nuovo (resta visibile, non cliccabile)
-                  const altra = !on ? prove.find(o => o.id !== p.id && (o.brani||[]).some(x => fmScalNorm(x) === fmScalNorm(b))) : null;
-                  if (altra) return h('span', { key:i, title:'Già in prova il ' + (altra.data ? new Date(altra.data+'T00:00:00').toLocaleDateString('it-IT') : 'giorno da definire'),
-                    style:{ padding:'3px 9px', borderRadius:14, fontSize:11, border:'1px dashed '+C.border, background:C.bg, color:C.textDim, textDecoration:'line-through', cursor:'not-allowed', opacity:.6 } }, b);
-                  return h('button', { key:i, type:'button', onClick:() => toggleBrano(p, b),
-                    style:{ padding:'3px 9px', borderRadius:14, fontSize:11, cursor:'pointer', border:'1px solid '+(on?C.gold:C.border), background:on?C.goldBg:C.surface, color:on?C.gold:C.textMuted, fontWeight:on?600:400 } }, (on?'✓ ':'') + b);
-                }))),
-              h('td', { style:td }, c.partecipanti.length === 0 ? h('span', { style:{ fontSize:11, color:C.textDim } }, '—')
-                : c.partecipanti.map((x,i) => h('div', { key:i, style:{ fontSize:12 } }, fmProvaEtichettaPart(x)))),
-              h('td', { style:td },
-                c.docentiConv.map(d => h('div', { key:d.id, style:{ fontSize:12, display:'flex', alignItems:'center', gap:6 } }, d.nome,
-                  !d.auto && h('button', { onClick:() => upd(p.id, { docentiExtra:(p.docentiExtra||[]).filter(x => String(x) !== d.id) }), title:'Rimuovi', style:{ border:'none', background:'none', color:C.red||'#f87171', cursor:'pointer', fontSize:11 } }, '✕'))),
-                altriDoc.length > 0 && h('select', { value:'', onChange:e => { if (e.target.value) upd(p.id, { docentiExtra:[...(p.docentiExtra||[]), e.target.value] }); }, style:Object.assign({}, inp, { marginTop:4, fontSize:11 }) },
-                  h('option', { value:'' }, '＋ docente'), altriDoc.map(d => h('option', { key:d.id, value:String(d.id) }, d.nome||d.name)))),
-              h('td', { style:td }, h('button', { onClick:() => delProva(p.id), title:'Elimina prova', style:btn({ color:C.red||'#f87171', padding:'4px 9px' }) }, '✕'))),
-            h('tr', null, h('td', { colSpan:7, style:Object.assign({}, td, { background:C.bg, fontSize:11, color:C.textMuted, padding:'6px 10px' }) },
-              h('div', { style:{ display:'flex', gap:14, flexWrap:'wrap', alignItems:'center' } },
-                h('label', null, 'Corso collettivo: ', h('select', { value:p.corsoId||'', onChange:e => upd(p.id, { corsoId:e.target.value }), style:inp },
-                  collettivi.length === 0 ? h('option', { value:'' }, '— nessun corso collettivo —') : collettivi.map(cc => h('option', { key:cc.id, value:cc.id }, cc.name||cc.nome)))),
-                h('label', null, 'Docente principale: ', h('select', { value:principale, onChange:e => upd(p.id, { docenteId:e.target.value }), style:inp },
-                  c.docentiConv.length === 0 ? h('option', { value:'' }, '—') : c.docentiConv.map(d => h('option', { key:d.id, value:d.id }, d.nome)))),
-                h('label', null, 'Sala: ', h('select', { value:p.sala||'', onChange:e => upd(p.id, { sala:e.target.value }), style:inp },
-                  sale.map(s => h('option', { key:s, value:s }, s)))),
-                lez ? h('span', { style:{ color:C.gold, fontWeight:600 } }, '📅 in calendario')
-                    : (p.lessonId ? h('span', { style:{ color:C.textDim } }, '📅 lezione non più presente (verrà ricreata)') : null)))));
+      h('table', { style:{ width:'100%', borderCollapse:'collapse', minWidth:720 } },
+        h('thead', null, h('tr', null, ['Orario','Durata (min)','Brano','Partecipanti','Docenti convocati',''].map((t,i) => h('th', { key:i, style:th }, t)))),
+        h('tbody', null, gruppi.map(g => {
+          const chiuso = !!chiusi[g.key];
+          const ore = g.prove.map(p => p.ora).filter(Boolean).sort().join(' · ');
+          const nBrani = new Set(g.prove.flatMap(p => (p.brani||[]).map(fmScalNorm))).size;
+          return h(React.Fragment, { key:g.key },
+            h('tr', { onClick:() => setChiusi(o => ({ ...o, [g.key]: !o[g.key] })), style:{ cursor:'pointer' } },
+              h('td', { colSpan:6, style:{ background:C.goldBg, borderBottom:'1px solid '+C.goldDim, borderTop:'1px solid '+C.goldDim, padding:'8px 12px', fontSize:13, fontWeight:700, color:C.gold } },
+                (chiuso ? '▸ ' : '▾ ') + (g.data ? maiusc(fmtGiorno(g.data)) : 'Senza data'),
+                h('span', { style:{ fontWeight:400, fontSize:11, color:C.textMuted, marginLeft:10 } },
+                  g.prove.length + (g.prove.length === 1 ? ' prova' : ' prove') + (ore ? ' · ' + ore : '') + (nBrani ? ' · ' + nBrani + (nBrani === 1 ? ' brano' : ' brani') : '')))),
+            chiuso ? null : g.prove.map(righeProva));
         })))));
 };
 
