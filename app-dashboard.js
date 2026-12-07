@@ -2018,6 +2018,60 @@ const NotificationBell = ({ students, lessons, richieste, onNavigate, ruolo:_ruo
 
 
 // ─── REPORT LEZIONI CARD (Dashboard) ────────────────────────────────────────
+// ── [FM-REMINDER-CHIUSURE] Banner admin: reminder durante le chiusure personalizzate ─────────
+// Per ogni chiusura personalizzata non ancora decisa chiede se e per quali giorni inviare i reminder
+// (push e/o WhatsApp). Finché non si decide, i reminder restano bloccati. Le festività nazionali
+// chiuse non compaiono qui: i reminder sono sempre bloccati.
+const ChiusuraReminderCard = ({ item, onSave }) => {
+  const { c } = item;
+  const giorni = React.useMemo(() => fmGiorniChiusura(c), [c.da, c.a]);
+  const [push, setPush] = useState(true);
+  const [wa, setWa] = useState(false);
+  const [sel, setSel] = useState(() => giorni.slice());
+  const [saving, setSaving] = useState(false);
+  const fmtG = (s) => { try { return new Date(s + 'T00:00:00').toLocaleDateString('it-IT', { weekday:'short', day:'2-digit', month:'2-digit' }); } catch(e) { return s; } };
+  const toggle = (g) => setSel(p => p.includes(g) ? p.filter(x => x !== g) : [...p, g].sort());
+  const lbl = { display:'inline-flex', alignItems:'center', gap:6, fontSize:12, color:C.text, cursor:'pointer' };
+  const btn = { padding:'6px 14px', borderRadius:8, fontSize:12, fontWeight:700, cursor: saving ? 'wait' : 'pointer', fontFamily:"'Open Sans',sans-serif" };
+  const salva = async (reminder) => { setSaving(true); try { await onSave(item.idx, reminder); } finally { setSaving(false); } };
+  return React.createElement('div', { style:{ background:C.orangeBg, border:`1px solid ${C.orangeBorder}`, borderRadius:12, padding:'12px 16px' } }
+    , React.createElement('div', { style:{ fontSize:13, fontWeight:700, color:C.text, marginBottom:2 } },
+        `🔒 Chiusura "${c.etichetta || 'Scuola chiusa'}" (${fmtDate(c.da)}${c.a && c.a !== c.da ? ' → ' + fmtDate(c.a) : ''})`)
+    , React.createElement('div', { style:{ fontSize:12, color:C.textMuted, marginBottom:8 } },
+        'Vuoi inviare i reminder durante questa chiusura? Finché non decidi, push e WhatsApp restano sospesi.')
+    , React.createElement('div', { style:{ display:'flex', gap:16, marginBottom:8, flexWrap:'wrap' } }
+        , React.createElement('label', { style:lbl }, React.createElement('input', { type:'checkbox', checked:push, onChange:e=>setPush(e.target.checked) }), '🔔 Push')
+        , React.createElement('label', { style:lbl }, React.createElement('input', { type:'checkbox', checked:wa, onChange:e=>setWa(e.target.checked) }), '💬 WhatsApp'))
+    , (push || wa) && React.createElement('div', { style:{ display:'flex', flexWrap:'wrap', gap:'4px 12px', marginBottom:10, maxHeight:120, overflowY:'auto' } }
+        , giorni.map(g => React.createElement('label', { key:g, style:{ ...lbl, fontSize:11 } },
+            React.createElement('input', { type:'checkbox', checked:sel.includes(g), onChange:()=>toggle(g) }), fmtG(g))))
+    , React.createElement('div', { style:{ display:'flex', gap:8, flexWrap:'wrap' } }
+        , React.createElement('button', { disabled:saving, onClick:()=>salva({ deciso:true, push, whatsapp:wa, giorni: (push||wa) ? sel : [] }),
+            style:{ ...btn, border:'none', background:C.gold, color:'#fff' } }, 'Conferma')
+        , React.createElement('button', { disabled:saving, onClick:()=>salva({ deciso:true, push:false, whatsapp:false, giorni:[] }),
+            style:{ ...btn, border:`1px solid ${C.border}`, background:C.surface, color:C.text } }, 'Nessun reminder')));
+};
+
+const ChiusureReminderBanner = ({ config, setConfig }) => {
+  const [, forceTick] = useState(0);
+  const da = fmChiusureReminderDaDecidere(config);
+  if (!da.length) return null;
+  const onSave = async (idx, reminder) => {
+    const nuove = (config.giorniChiusi || []).map((c, i) => i === idx ? { ...c, reminder } : c);
+    try {
+      const sb = window.supabaseClient;
+      if (sb) {
+        const { error } = await sb.from('sito_config').upsert({ chiave:'giorniChiusi', valore: JSON.stringify(nuove) }, { onConflict:'chiave' });
+        if (error) { alert('Impossibile salvare la scelta: ' + error.message); return; }
+      }
+      if (setConfig) setConfig(p => ({ ...p, giorniChiusi: nuove }));
+      forceTick(n => n + 1);
+    } catch(e) { alert('Errore salvataggio: ' + (e && e.message || e)); }
+  };
+  return React.createElement('div', { style:{ display:'flex', flexDirection:'column', gap:10 } },
+    da.map(item => React.createElement(ChiusuraReminderCard, { key: item.idx + '_' + item.c.da + '_' + (item.c.a||''), item, onSave })));
+};
+
 const ReportLezioniCard = ({ lessons, students, config, anniScolastici, onNavigate, onQuickAction }) => {
   const now3 = new Date();
   const meseCurr = now3.getMonth() + 1;
@@ -2907,6 +2961,9 @@ const DashboardView = ({ appUser, onNavigate, config:propConfig, setConfig:propS
 
           /* ── BODY ── */
           , React.createElement('div', { style: {flex:1,padding:"16px 20px",display:"flex",flexDirection:"column",gap:16,overflow:"auto"}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 2185}}
+
+            /* [FM-REMINDER-CHIUSURE] Banner reminder durante chiusure personalizzate */
+            , ruolo === 'admin' && React.createElement(ChiusureReminderBanner, { config, setConfig: propSetConfig })
 
             /* Banner lezioni extra da decidere */
             , ruolo === 'admin' && (() => {

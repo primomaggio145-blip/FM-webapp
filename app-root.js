@@ -244,6 +244,33 @@ function App() {
   };
   // Esponi config globalmente per componenti che non ricevono la prop (es. WeekCalSala)
   React.useEffect(() => { window.__FM_CONFIG__ = sharedConfig; }, [sharedConfig]);
+  // [FM-REMINDER-CHIUSURE] Pubblica su sito_config.reminderBloccati i giorni in cui NON vanno inviati reminder
+  // (festività chiuse + chiusure personalizzate non decise/non abilitate), per push e WhatsApp.
+  // Lo leggono le Edge Function send-push / whatsapp-reminder (vedi EDGE_PATCH_reminder_chiusure.md).
+  // Solo l'admin scrive. Si riesegue quando cambiano chiusure/festività e, a ogni avvio, per far scorrere la finestra.
+  const _remBloccatiPubRef = React.useRef('');
+  React.useEffect(() => {
+    if (!user || (user.ruolo || '') !== 'admin') return;
+    if (typeof fmCalcolaReminderBloccati !== 'function') return;
+    const t = setTimeout(async () => {
+      try {
+        const sb = window.supabaseClient; if (!sb) return;
+        const res = fmCalcolaReminderBloccati(sharedConfig, 400);
+        const firma = JSON.stringify(res);
+        if (firma === _remBloccatiPubRef.current) return;
+        let prev = sharedConfig.reminderBloccati;
+        if (typeof prev === 'string') { try { prev = JSON.parse(prev); } catch(e) { prev = null; } }
+        if (prev && JSON.stringify({ push: prev.push, whatsapp: prev.whatsapp }) === firma) { _remBloccatiPubRef.current = firma; return; }
+        const { error } = await sb.from('sito_config').upsert(
+          { chiave: 'reminderBloccati', valore: JSON.stringify({ ...res, aggiornato: new Date().toISOString() }) },
+          { onConflict: 'chiave' }
+        );
+        if (error) console.warn('[FM] reminderBloccati upsert:', error.message);
+        else _remBloccatiPubRef.current = firma;
+      } catch(e) { console.warn('[FM] reminderBloccati:', e && e.message); }
+    }, 2000);
+    return () => clearTimeout(t);
+  }, [user && user.ruolo, sharedConfig.giorniChiusi, sharedConfig.festivitaConfig]);
   const [sharedQuickAction,    setSharedQuickAction]    = useState(_rottaIniziale && _rottaIniziale.qa ? _rottaIniziale.qa : null);
   // [FM-PUSH-LINK] Click su una notifica push con l'app già aperta: il service worker naviga la finestra
   // verso webapp.html#/<vista>?qa=<azione> (solo cambio di hash, nessun reload) → qui lo applichiamo.
@@ -644,7 +671,7 @@ function App() {
               const partecipantiDaTabella = (sCP||[])
                 .filter(p => String(p.concerto_id) === String(r.id))
                 .map(p => ({ studentId: p.studente_id, studentName: p.studente_nome||'', brani: p.brani||[] }));
-              return { id:r.id, titolo:r.titolo||'', nome:r.titolo||'', data:r.data||'', luogo:r.luogo||'', tipo:r.tipo||'evento', stato:r.stato||'programmato', descrizione:r.descrizione||'', note:r.note||'', programma:pj(r.programma,[]), scaletta:pj(r.scaletta,[]), partecipanti: partecipantiDaTabella.length>0 ? partecipantiDaTabella : pj(r.partecipanti,[]), prenotazioni:pj(r.prenotazioni,[]), biglietto:r.biglietto||false, prezzoBiglietto:parseFloat(r.prezzo_biglietto)||0, ora:r.ora||'', capienza:r.capienza||null };
+              return { id:r.id, titolo:r.titolo||'', nome:r.titolo||'', data:r.data||'', luogo:r.luogo||'', tipo:r.tipo||'evento', stato:r.stato||'programmato', descrizione:r.descrizione||'', note:r.note||'', programma:pj(r.programma,[]), scaletta:pj(r.scaletta,[]), partecipanti: partecipantiDaTabella.length>0 ? partecipantiDaTabella : pj(r.partecipanti,[]), prenotazioni:pj(r.prenotazioni,[]), biglietto:r.biglietto||false, prezzoBiglietto:parseFloat(r.prezzo_biglietto)||0, ora:r.ora||'', capienza:r.capienza||null, prove:pj(r.prove,[]) /* [FM-PROVE] */, _hasProve:Object.prototype.hasOwnProperty.call(r,'prove') };
             }),
             allegati: (sAL||[]).map(adaptA),
             config:   Object.keys(configFromDB).length > 0 ? configFromDB : null,
@@ -860,6 +887,8 @@ function App() {
       const lessons = (window.__FM_DATA__ && window.__FM_DATA__.lessons) || [];
       const curUser = window.__currentUser__;
       if (!curUser) return;
+      // [FM-REMINDER-CHIUSURE] festività chiuse e chiusure personalizzate non decise/non abilitate: nessun reminder push
+      if (typeof fmReminderCanaleBloccato === 'function' && fmReminderCanaleBloccato(nowStr, 'push', window.__FM_CONFIG__ || {})) return;
 
       lessons.forEach(function(l) {
         if (l.date !== nowStr) return;
@@ -1097,7 +1126,7 @@ function App() {
       case 'repertorio':  return React.createElement(RepertorioView, { brani: sharedRepertorio, setBrani: setSharedRepertorio, students: sharedStudents, lessons: sharedLessons, docenti: sharedDocenti, concerti: sharedConcerti, quickAction: sharedQuickAction, clearQuickAction: ()=>setSharedQuickAction(null), userRuolo: user?.ruolo||"admin", appUser: user, onNavigate: setView, onQuickAction: (a)=>setSharedQuickAction(a)});
       case 'allegati':    return React.createElement(AllegatiView, { allegati: sharedAllegati, setAllegati: setSharedAllegati, lessons: sharedLessons, students: sharedStudents, courses: sharedCourses, brani: sharedRepertorio, setBrani: setSharedRepertorio, userRuolo: user?.ruolo||'admin', appUser: user, quickAction: sharedQuickAction, clearQuickAction: ()=>setSharedQuickAction(null)});
       case 'biblioteca':  return React.createElement(BibliotecaView, { userRuolo: user?.ruolo||"admin", appUser: user, quickAction: sharedQuickAction, clearQuickAction: ()=>setSharedQuickAction(null)});
-      case 'concerti':    return React.createElement(ConcertiView, { students: sharedStudents, brani: sharedRepertorio, quickAction: sharedQuickAction, clearQuickAction: ()=>setSharedQuickAction(null), userRuolo: user?.ruolo||"admin", concerti: sharedConcerti, setConcerti: setSharedConcerti, docenti: sharedDocenti, courses: sharedCourses});
+      case 'concerti':    return React.createElement(ConcertiView, { students: sharedStudents, brani: sharedRepertorio, quickAction: sharedQuickAction, clearQuickAction: ()=>setSharedQuickAction(null), userRuolo: user?.ruolo||"admin", concerti: sharedConcerti, setConcerti: setSharedConcerti, docenti: sharedDocenti, courses: sharedCourses, lessons: sharedLessons, setLessons: setSharedLessons});
       case 'utenti':      return (user?.ruolo||"admin")==="admin" ? React.createElement(ImpostazioniView, { config: sharedConfig, setConfig: setSharedConfig, panels: sharedPanels, setPanels: setSharedPanels, ruolo: sharedRuolo, setRuolo: setSharedRuolo, anniScolastici: sharedAnniScolastici, setAnniScolastici: setSharedAnniScolastici, setIscrizioniAnno: setSharedIscrizioniAnno, students: sharedStudents, docenti: sharedDocenti, initialTab:'utenti', quickAction: sharedQuickAction, clearQuickAction: ()=>setSharedQuickAction(null)}) : null;
       case 'impostazioni':return React.createElement(ImpostazioniView, { config: sharedConfig, setConfig: setSharedConfig, panels: sharedPanels, setPanels: setSharedPanels, ruolo: sharedRuolo, setRuolo: setSharedRuolo, anniScolastici: sharedAnniScolastici, setAnniScolastici: setSharedAnniScolastici, setIscrizioniAnno: setSharedIscrizioniAnno, students: sharedStudents, docenti: sharedDocenti, initialTab:'generale'});
       case 'schedaScuola':return React.createElement(ImpostazioniView, { config: sharedConfig, setConfig: setSharedConfig, panels: sharedPanels, setPanels: setSharedPanels, ruolo: sharedRuolo, setRuolo: setSharedRuolo, anniScolastici: sharedAnniScolastici, setAnniScolastici: setSharedAnniScolastici, setIscrizioniAnno: setSharedIscrizioniAnno, students: sharedStudents, docenti: sharedDocenti, initialTab:'scuola'});
@@ -6036,11 +6065,11 @@ const ImpostazioniView = ({ config, setConfig, panels: propPanels, setPanels: pr
               , React.createElement('div', {style:{flex:1,display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:8,alignItems:'center'}}
                 , React.createElement('div',null
                   , React.createElement('div',{style:{fontSize:10,color:C.textMuted,marginBottom:3,textTransform:'uppercase',letterSpacing:'.05em'}},'Dal')
-                  , React.createElement('input',{type:'date',value:c.da||'',onChange:e=>{const nc=[...(draft.giorniChiusi||[])];nc[i]={...nc[i],da:e.target.value};setD('giorniChiusi',nc);},style:{width:'100%',padding:'5px 8px',borderRadius:6,border:`1px solid ${C.border}`,background:C.surface,color:C.text,fontSize:12,fontFamily:"'Open Sans',sans-serif"}})
+                  , React.createElement('input',{type:'date',value:c.da||'',onChange:e=>{const nc=[...(draft.giorniChiusi||[])];nc[i]={...nc[i],da:e.target.value,reminder:undefined};setD('giorniChiusi',nc);},style:{width:'100%',padding:'5px 8px',borderRadius:6,border:`1px solid ${C.border}`,background:C.surface,color:C.text,fontSize:12,fontFamily:"'Open Sans',sans-serif"}})
                 )
                 , React.createElement('div',null
                   , React.createElement('div',{style:{fontSize:10,color:C.textMuted,marginBottom:3,textTransform:'uppercase',letterSpacing:'.05em'}},'Al')
-                  , React.createElement('input',{type:'date',value:c.a||'',onChange:e=>{const nc=[...(draft.giorniChiusi||[])];nc[i]={...nc[i],a:e.target.value};setD('giorniChiusi',nc);},style:{width:'100%',padding:'5px 8px',borderRadius:6,border:`1px solid ${C.border}`,background:C.surface,color:C.text,fontSize:12,fontFamily:"'Open Sans',sans-serif"}})
+                  , React.createElement('input',{type:'date',value:c.a||'',onChange:e=>{const nc=[...(draft.giorniChiusi||[])];nc[i]={...nc[i],a:e.target.value,reminder:undefined};setD('giorniChiusi',nc);},style:{width:'100%',padding:'5px 8px',borderRadius:6,border:`1px solid ${C.border}`,background:C.surface,color:C.text,fontSize:12,fontFamily:"'Open Sans',sans-serif"}})
                 )
                 , React.createElement('div',null
                   , React.createElement('div',{style:{fontSize:10,color:C.textMuted,marginBottom:3,textTransform:'uppercase',letterSpacing:'.05em'}},'Etichetta')

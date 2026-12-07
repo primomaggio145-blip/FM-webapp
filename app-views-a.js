@@ -1588,7 +1588,7 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     return '#1a4fa0';
   };
   // Colonne di UN brano: solo gli strumenti con almeno una persona che suona in quel brano
-  const getColonneBrano = (performerText) => {
+  const getColonneBrano = (performerText, corsiSel) => {   // [FM-PROVE] corsiSel: corso scelto per brano da chi ne frequenta più d'uno
     const nomi = []; const visti = new Set();
     (performerText||'').split(',').map(n=>n.trim()).filter(Boolean).forEach(n => {
       const k = bandNorm(n); if (k && !visti.has(k)) { visti.add(k); nomi.push(n); }
@@ -1596,7 +1596,9 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     const cols = BAND_COLS.map(c => ({ key:c.key, re:c.re, nomi:[] }));
     const altri = {};
     nomi.forEach(nome => {
-      const strumenti = bandStrumenti(nome);
+      let strumenti = bandStrumenti(nome);
+      const _scelto = corsiSel && corsiSel[bandNorm(nome)];
+      if (_scelto && strumenti.includes(_scelto)) strumenti = [_scelto];   // [FM-PROVE] solo il corso scelto per questo brano
       const persona = { nome: nome, doc: bandIsDocente(nome) };
       let piazzato = false;
       cols.forEach(c => { if (strumenti.some(st => c.re.test(st))) { c.nomi.push(persona); piazzato = true; } });
@@ -1612,8 +1614,8 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     });
     return out;
   };
-  const buildBranoTableHtml = (performerText) => {
-    const colonne = getColonneBrano(performerText);
+  const buildBranoTableHtml = (performerText, corsiSel) => {
+    const colonne = getColonneBrano(performerText, corsiSel);
     if (colonne.length === 0) return '';
     const hexOk = (h) => /^#[0-9a-f]{6}$/i.test(h||'');
     const th = colonne.map(c => '<th style="background:'+(hexOk(c.colore)?c.colore+'38':'#1a4fa00d')+';border-bottom:2px solid '+(hexOk(c.colore)?c.colore:'#1a4fa0')+'">'+bandEsc(c.key)+'</th>').join('');
@@ -1710,6 +1712,21 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     save(newItems);
   };
 
+  // [FM-PROVE] Corso/strumento con cui un esecutore (che ne frequenta più d'uno) suona in questo brano.
+  // Salvato nella voce di scaletta: corsi = { "<nome normalizzato>": "Strumento" }. Vuoto = nessuna scelta.
+  const setCorsoBrano = (idx, nome, valore) => {
+    const newItems = items.map((it,i) => {
+      if (i !== idx) return it;
+      const corsi = { ...(it.corsi || {}) };
+      const k = bandNorm(nome);
+      if (valore) corsi[k] = valore; else delete corsi[k];
+      const out = { ...it, corsi };
+      if (Object.keys(corsi).length === 0) delete out.corsi;
+      return out;
+    });
+    save(newItems);
+  };
+
   // Importa da programma SENZA azzerare la scaletta esistente: aggiunge solo
   // i brani non già presenti (confronto per nome brano, case-insensitive)
   const importaDaProgramma = () => {
@@ -1730,7 +1747,7 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     const w = window.fmFinestraStampa({ titolo: 'Programma — '+(evento.titolo||'') });
     if (!w) { alert('Abilita i popup per stampare'); return; }
     const rows = items.map((s,i) => {
-      const perf = s.performer ? buildBranoTableHtml(s.performer) : '';
+      const perf = s.performer ? buildBranoTableHtml(s.performer, s.corsi) : '';
       const nota = s.note ? '<div style="font-size:10.5px;color:#b8860b;margin-top:4px;font-style:italic">📝 '+s.note+'</div>' : '';
       return '<tr><td style="width:44px;text-align:center;font-weight:700;color:#1a4fa0;font-size:16px;padding:16px 8px">'+(i+1)+'</td>'
         +'<td style="padding:14px 16px"><div style="font-size:15px;font-weight:600">'+s.brano+'</div>'+perf+nota+'</td></tr>';
@@ -1898,6 +1915,24 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
             item.performer && React.createElement('div', {style:{fontSize:11,color:C.textMuted,marginTop:1}},
               getPerformerConCorso(item.performer)
             ),
+            /* [FM-PROVE] scelta del corso/strumento per chi frequenta più corsi */
+            item.performer && (function(){
+              var multi = fmSplitPerformer(item.performer).filter(function(n){ return bandStrumenti(n).length > 1; });
+              if (multi.length === 0) return null;
+              return React.createElement('div', {style:{marginTop:5,display:'flex',flexDirection:'column',gap:3}},
+                multi.map(function(n){
+                  var opts = bandStrumenti(n);
+                  var sel = (item.corsi && item.corsi[bandNorm(n)]) || '';
+                  if (readOnly) return sel ? React.createElement('div', {key:n, style:{fontSize:11,color:C.gold}}, '🎯 '+n+': '+sel) : null;
+                  return React.createElement('label', {key:n, style:{fontSize:11,color:C.textMuted,display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}},
+                    '🎯 '+n+' suona con:',
+                    React.createElement('select', {value:sel, onChange:function(e){ setCorsoBrano(idx, n, e.target.value); },
+                      style:{fontSize:11,padding:'2px 6px',borderRadius:5,border:'1px solid '+(sel?C.goldDim:C.border),
+                        background:sel?C.goldBg:C.bg,color:sel?C.gold:C.text,fontFamily:"'Open Sans',sans-serif"}},
+                      React.createElement('option', {value:''}, '— da scegliere —'),
+                      opts.map(function(o){ return React.createElement('option', {key:o, value:o}, o); })));
+                }));
+            })(),
             /* Nota: editabile inline al click, altrimenti mostrata come testo */
             readOnly ? (item.note ? React.createElement('div', {style:{fontSize:11,color:C.gold,marginTop:3}}, item.note) : null)
             : editingNoteIdx === idx
@@ -2250,7 +2285,246 @@ const ListaBraniTab = ({ evento, canEdit, onSaveLista, brani: braniCatalog }) =>
       })));
 };
 
-const EventoDetail = ({ evento: eventoRaw, students, docenti:docentiED, courses:coursesED, brani:_braniED, onEdit, onDelete, onBack, onUpdate, ruolo:_ruoloED, onUpdateLista }) => {
+// ── [FM-PROVE] Tab PROVE del concerto ────────────────────────────────────────────────────────────
+// evento.prove = [{ id, data, ora, durata, brani:[titoli dalla scaletta], docentiExtra:[idDocente],
+//                   docenteId (principale), corsoId (corso collettivo), sala, lessonId }]
+// Colonna DB: concerti.prove (jsonb) — vedi migrazione_prove_concerti.sql
+// Partecipanti e docenti convocati si ricavano dai brani scelti (esecutori della scaletta).
+// Se un esecutore frequenta più corsi, il corso/strumento scelto per quel brano è in scaletta[i].corsi
+// = { "<nome normalizzato>": "Strumento" } (select nella tab Scaletta).
+const fmPNorm = s => String(s==null?'':s).toLowerCase().replace(/(^|\s)(prof\.?ssa|prof\.?|m°|maestro|maestra)(?=\s|$)/g,' ').replace(/\s+/g,' ').trim();
+const fmPEsc  = t => String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+// Strumenti/corsi di una persona (allievo: strumento + extra; docente: corsi assegnati)
+const fmPStrumenti = (nome, students, docenti, courses) => {
+  const k = fmPNorm(nome);
+  const stu = (students||[]).find(s => fmPNorm(s.name||s.nome) === k);
+  if (stu) return [stu.instrument||stu.corso, ...(stu.extraInstruments||[])].filter(Boolean);
+  const doc = (docenti||[]).find(d => fmPNorm(d.nome||d.name) === k);
+  if (!doc) return [];
+  const ids = (doc.corsi||[]).map(String);
+  let st = (courses||[]).filter(c => (c.tipo||c.type)!=='collettivo' && (ids.includes(String(c.id)) || (c.docenti||[]).map(String).includes(String(doc.id)))).map(c => c.name||c.nome);
+  if (st.length === 0) st = Array.isArray(doc.strumenti) ? doc.strumenti : String(doc.strumenti||'').split('·').map(x=>x.trim()).filter(Boolean);
+  return st;
+};
+// { tipo:'allievo'|'docente'|'altro', id, nome, strumenti }
+const fmPPersona = (nome, students, docenti, courses) => {
+  const k = fmPNorm(nome);
+  const stu = (students||[]).find(s => fmPNorm(s.name||s.nome) === k);
+  if (stu) return { tipo:'allievo', id:stu.id, nome:stu.name||stu.nome, strumenti:fmPStrumenti(nome, students, docenti, courses) };
+  const doc = (docenti||[]).find(d => fmPNorm(d.nome||d.name) === k);
+  if (doc) return { tipo:'docente', id:doc.id, nome:doc.nome||doc.name, strumenti:fmPStrumenti(nome, students, docenti, courses) };
+  return { tipo:'altro', id:null, nome:String(nome||'').trim(), strumenti:[] };
+};
+// Partecipanti e docenti (da esecutori) per i brani scelti di una prova
+const fmProvaCalcola = (prova, scaletta, students, docenti, courses) => {
+  const titoli = new Set(((prova&&prova.brani)||[]).map(fmScalNorm));
+  const items = (scaletta||[]).filter(it => it && titoli.has(fmScalNorm(it.brano)));
+  const part = new Map(), docAuto = new Map();
+  items.forEach(it => fmSplitPerformer(it.performer).forEach(n => {
+    const k = fmPNorm(n); if (!k) return;
+    const p = fmPPersona(n, students, docenti, courses);
+    if (p.tipo === 'docente') { if (!docAuto.has(String(p.id))) docAuto.set(String(p.id), { id:String(p.id), nome:p.nome }); return; }
+    const key = p.tipo === 'allievo' ? 'a'+String(p.id) : 'n'+k;
+    if (!part.has(key)) part.set(key, { tipo:p.tipo, id:p.id, nome:p.nome, strumenti:p.strumenti, scelti:[] });
+    const e = part.get(key);
+    const sel = it.corsi && it.corsi[k];
+    if (sel && p.strumenti.includes(sel) && !e.scelti.includes(sel)) e.scelti.push(sel);
+  }));
+  const extra = ((prova&&prova.docentiExtra)||[]).map(String);
+  const docIds = [...new Set([...docAuto.keys(), ...extra])].filter(id => (docenti||[]).some(d => String(d.id) === id));
+  const docentiConv = docIds.map(id => { const d = (docenti||[]).find(x => String(x.id) === id); return { id, nome:(d&&(d.nome||d.name))||'', auto:docAuto.has(id) }; });
+  return { partecipanti:[...part.values()], docentiConv };
+};
+// "Mario Rossi (Chitarra)": il corso si mostra solo se l'esecutore ne ha più d'uno e ne è stato scelto uno
+const fmProvaEtichettaPart = p => (p.strumenti.length > 1 && p.scelti.length) ? (p.nome+' ('+p.scelti.join(', ')+')') : p.nome;
+// Docente principale effettivo (quello scelto, se è tra i convocati, altrimenti il primo)
+const fmProvaPrincipale = (prova, docentiConv) => {
+  const ids = (docentiConv||[]).map(d => d.id);
+  return (prova && prova.docenteId != null && ids.includes(String(prova.docenteId))) ? String(prova.docenteId) : (ids[0] || '');
+};
+// Corso collettivo di default per le prove: uno che sembri "prove/insieme/band", altrimenti il primo
+const fmProvaCorsoDefault = courses => {
+  const coll = (courses||[]).filter(c => (c.type||c.tipo) === 'collettivo');
+  return coll.find(c => /prov|insieme|band|concert|saggio/i.test(c.name||c.nome||'')) || coll[0] || null;
+};
+// Prova → lezione collettiva (stessa forma di CollectiveLessonForm). Ritorna { lezione } oppure { errore }
+const fmProvaALezione = (prova, evento, ctx) => {
+  const { scaletta, students, docenti, courses, existing } = ctx;
+  if (!prova.data) return { errore: 'manca la data' };
+  if (!prova.ora)  return { errore: 'manca l\'orario' };
+  if (!(prova.brani||[]).length) return { errore: 'nessun brano selezionato' };
+  const corso = (courses||[]).find(c => String(c.id) === String(prova.corsoId)) || fmProvaCorsoDefault(courses);
+  if (!corso) return { errore: 'nessun corso collettivo disponibile (creane uno in Corsi)' };
+  const calc = fmProvaCalcola(prova, scaletta, students, docenti, courses);
+  const principale = fmProvaPrincipale(prova, calc.docentiConv);
+  if (!principale) return { errore: 'nessun docente: aggiungi almeno un docente convocato' };
+  const teacherObj = (docenti||[]).find(d => String(d.id) === principale);
+  const studObjs = calc.partecipanti.filter(p => p.tipo === 'allievo').map(p => {
+    const s = (students||[]).find(x => String(x.id) === String(p.id)) || {};
+    return { id:p.id, name:p.nome, instrument:(p.scelti.length ? p.scelti.join(' / ') : (p.strumenti[0]||s.instrument||'')), level:s.level||'',
+             attendance:(existing && (existing.students||[]).find(x => String(x.id) === String(p.id)) || {}).attendance || '' };
+  });
+  if (!studObjs.length) return { errore: 'nessun allievo tra gli esecutori dei brani scelti' };
+  const rooms = (typeof ROOMS === 'function') ? ROOMS() : [];
+  const lezione = {
+    ...(existing || {}),
+    id: (existing && existing.id) || uid(),
+    tipo: 'collettivo',
+    courseId: corso.id, courseName: corso.name||corso.nome,
+    date: prova.data, hour: prova.ora,
+    teacher: (teacherObj && (teacherObj.nome||teacherObj.name)) || '', teacherId: principale,
+    room: prova.sala || (existing && existing.room) || rooms[0] || '',
+    topic: 'Prova — ' + (evento.titolo||'concerto'),
+    notes: 'Brani: ' + (prova.brani||[]).join(', '),
+    exercises: (existing && existing.exercises) || '',
+    recurrence: 'Nessuna',
+    attendance: (existing && existing.attendance) || '',
+    inRecupero: (existing && existing.inRecupero) || false,
+    recuperoScadenza: (existing && existing.recuperoScadenza) || null,
+    student: corso.name||corso.nome, instrument: 'Vari',
+    students: studObjs,
+    repertorioIds: (existing && existing.repertorioIds) || [],
+    durata: Number(prova.durata) || 60,
+    gruppoId: (existing && existing.gruppoId) || null, gruppoNome: (existing && existing.gruppoNome) || null,
+    etichetta: 'Prova ' + (evento.titolo||'concerto'),
+    docentiConvocati: calc.docentiConv.map(d => d.id).filter(id => id !== principale),
+  };
+  return { lezione };
+};
+
+const ProveTab = ({ evento, students, docenti, courses, lessons, setLessons, onUpdateProve }) => {
+  const h = React.createElement;
+  const prove = Array.isArray(evento.prove) ? evento.prove : [];
+  const scaletta = (evento.scaletta && evento.scaletta.length > 0) ? evento.scaletta
+    : (evento.programma||[]).map(p => ({ brano: p.branoTitle||p.title||'', performer: fmNomiVoceProgramma(p).join(', ') })).filter(x => x.brano);
+  const braniScaletta = scaletta.map(s => s.brano).filter(Boolean);
+  const collettivi = (courses||[]).filter(c => (c.type||c.tipo) === 'collettivo');
+  const sale = (typeof ROOMS === 'function') ? ROOMS() : [];
+  const calc = p => fmProvaCalcola(p, scaletta, students, docenti, courses);
+  const salva = nuove => onUpdateProve({ ...evento, prove: nuove });
+  const upd = (id, patch) => salva(prove.map(p => p.id === id ? { ...p, ...patch } : p));
+  const addProva = () => {
+    const ultima = prove[prove.length-1];
+    salva([...prove, { id: uid(), data: '', ora: (ultima && ultima.ora) || '18:00', durata: (ultima && ultima.durata) || 60,
+      brani: [], docentiExtra: [], docenteId: '', corsoId: (ultima && ultima.corsoId) || ((fmProvaCorsoDefault(courses)||{}).id || ''),
+      sala: (ultima && ultima.sala) || sale[0] || '', lessonId: null }]);
+  };
+  const delProva = id => {
+    const p = prove.find(x => x.id === id);
+    if (p && p.lessonId && !confirm('Questa prova ha una lezione collegata in calendario.\nElimino solo la prova (la lezione resta nel calendario)?')) return;
+    salva(prove.filter(x => x.id !== id));
+  };
+  const toggleBrano = (p, titolo) => {
+    const k = fmScalNorm(titolo);
+    const has = (p.brani||[]).some(b => fmScalNorm(b) === k);
+    upd(p.id, { brani: has ? (p.brani||[]).filter(b => fmScalNorm(b) !== k) : [...(p.brani||[]), titolo] });
+  };
+  const fmtGiorno = d => d ? new Date(d+'T00:00:00').toLocaleDateString('it-IT',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'}) : '—';
+
+  // ── Aggiungi / aggiorna le lezioni collettive nel calendario ──
+  const aggiungiInCalendario = () => {
+    if (typeof setLessons !== 'function') { alert('Calendario non disponibile da questa schermata.'); return; }
+    if (!prove.length) { alert('Aggiungi prima almeno una prova.'); return; }
+    const errori = [], nuoveProve = [], daAggiungere = [], daAggiornare = [];
+    const tutte = lessons || [];
+    prove.forEach(p => {
+      const existing = p.lessonId ? tutte.find(l => String(l.id) === String(p.lessonId)) : null;
+      const r = fmProvaALezione(p, evento, { scaletta, students, docenti, courses, existing });
+      if (r.errore) { errori.push((p.data ? fmtGiorno(p.data) : 'Prova senza data') + ': ' + r.errore); nuoveProve.push(p); return; }
+      const conflitti = (typeof trovaConflittiOrario === 'function') ? trovaConflittiOrario(r.lezione, tutte) : [];
+      if (conflitti.length) errori.push(fmtGiorno(p.data) + ' ' + p.ora + ': attenzione, sovrapposta a ' + conflitti.map(c => (c.student||c.teacher||'una lezione') + ' (' + c.hour + ')').join(', ') + ' — inserita comunque');
+      (existing ? daAggiornare : daAggiungere).push(r.lezione);
+      nuoveProve.push({ ...p, lessonId: r.lezione.id });
+    });
+    if (!daAggiungere.length && !daAggiornare.length) { alert('Nessuna lezione creata:\n\n' + errori.join('\n')); return; }
+    const msg = 'Aggiungo ' + daAggiungere.length + ' lezioni collettive e aggiorno ' + daAggiornare.length + ' già presenti in calendario.' + (errori.length ? '\n\nNote:\n' + errori.join('\n') : '') + '\n\nProcedo?';
+    if (!confirm(msg)) return;
+    const ids = new Map(daAggiornare.map(l => [String(l.id), l]));
+    setLessons(prev => [...prev.map(l => ids.has(String(l.id)) ? ids.get(String(l.id)) : l), ...daAggiungere]);
+    salva(nuoveProve);
+  };
+
+  // ── Stampa ──
+  const stampa = () => {
+    const w = window.fmFinestraStampa({ titolo: 'Prove — ' + (evento.titolo||'') });
+    if (!w) { alert('Abilita i popup per stampare'); return; }
+    const righe = prove.slice().sort((a,b) => (a.data||'').localeCompare(b.data||'') || (a.ora||'').localeCompare(b.ora||'')).map(p => {
+      const c = calc(p);
+      return '<tr><td>' + fmPEsc(fmtGiorno(p.data)) + '</td><td>' + fmPEsc(p.ora||'') + '</td><td class="c">' + fmPEsc(p.durata||'') + '</td>'
+        + '<td>' + (p.brani||[]).map(b => fmPEsc(b)).join('<br>') + '</td>'
+        + '<td>' + c.partecipanti.map(x => fmPEsc(fmProvaEtichettaPart(x))).join('<br>') + '</td>'
+        + '<td>' + c.docentiConv.map(d => fmPEsc(d.nome)).join('<br>') + '</td></tr>';
+    }).join('');
+    const dataStr = evento.data ? new Date(evento.data+'T00:00:00').toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'}) : '';
+    w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Prove – ' + fmPEsc(evento.titolo) + '</title>'
+      + '<style>@page{margin:15mm;size:A4 landscape}*{margin:0;padding:0;box-sizing:border-box}'
+      + 'body{font-family:Arial,Helvetica,sans-serif;color:#1a1a2e;padding:24px;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
+      + '.hdr{border-bottom:2px solid #1a4fa0;padding-bottom:10px;margin-bottom:16px}.ttl{font-size:22px;font-weight:700}.sub{font-size:12px;color:#666;margin-top:4px}'
+      + 'table{width:100%;border-collapse:collapse;font-size:12px}th{background:#1a4fa0;color:#fff;text-align:left;padding:7px 9px;font-size:11px;letter-spacing:.04em}'
+      + 'td{border:1px solid #cfd6e4;padding:7px 9px;vertical-align:top}td.c{text-align:center}tr{page-break-inside:avoid}tbody tr:nth-child(even){background:#f4f6fb}</style></head><body>'
+      + '<div class="hdr"><div class="ttl">Prove — ' + fmPEsc(evento.titolo) + '</div><div class="sub">' + fmPEsc(dataStr) + (evento.luogo ? ' · ' + fmPEsc(evento.luogo) : '') + '</div></div>'
+      + '<table><thead><tr><th>GIORNO</th><th>ORARIO</th><th>DURATA (min)</th><th>BRANO</th><th>PARTECIPANTI</th><th>DOCENTI CONVOCATI</th></tr></thead><tbody>' + righe + '</tbody></table>'
+      + '<script>window.onload=function(){window.print()}<\/script></body></html>');
+    w.document.close();
+  };
+
+  const inp = { background:C.bg, border:'1px solid '+C.border, borderRadius:6, color:C.text, fontSize:12, padding:'5px 8px', fontFamily:"'Open Sans',sans-serif" };
+  const btn = (extra) => Object.assign({ fontSize:12, padding:'6px 12px', borderRadius:7, border:'1px solid '+C.border, background:C.bg, color:C.text, cursor:'pointer' }, extra||{});
+  const th = { textAlign:'left', fontSize:10, letterSpacing:'.06em', textTransform:'uppercase', color:C.textMuted, padding:'8px 10px', borderBottom:'2px solid '+C.border, whiteSpace:'nowrap' };
+  const td = { padding:'10px', verticalAlign:'top', borderBottom:'1px solid '+C.border };
+
+  return h('div', { style:{ maxWidth:1500 } },
+    h('div', { style:{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:14, flexWrap:'wrap', gap:8 } },
+      h('div', { style:{ fontSize:13, color:C.textMuted } }, prove.length ? prove.length + ' prove' : 'Nessuna prova'),
+      h('div', { style:{ display:'flex', gap:8, flexWrap:'wrap' } },
+        h('button', { onClick:addProva, style:btn({ border:'1px solid '+C.goldDim, background:C.goldBg, color:C.gold }) }, '+ Aggiungi prova'),
+        h('button', { onClick:aggiungiInCalendario, disabled:!prove.length, style:btn({ opacity:prove.length?1:.5 }) }, '📅 Aggiungi lezioni in calendario'),
+        h('button', { onClick:stampa, disabled:!prove.length, style:btn({ opacity:prove.length?1:.5 }) }, '🖨 Stampa'))),
+    braniScaletta.length === 0 && h('div', { style:{ padding:'12px 14px', borderRadius:8, background:C.goldBg, border:'1px solid '+C.goldDim, color:C.text, fontSize:12, marginBottom:12 } },
+      'La scaletta è vuota: compila prima la tab "Scaletta" (o il Programma) per poter scegliere i brani da provare.'),
+    prove.length === 0 ? h('div', { style:{ textAlign:'center', padding:'40px 0', color:C.textDim, fontSize:13 } }, 'Aggiungi le date delle prove e scegli i brani: partecipanti e docenti convocati si ricavano dalla scaletta.')
+    : h('div', { style:{ overflowX:'auto', background:C.surface, border:'1px solid '+C.border, borderRadius:10 } },
+      h('table', { style:{ width:'100%', borderCollapse:'collapse', minWidth:980 } },
+        h('thead', null, h('tr', null, ['Giorno','Orario','Durata (min)','Brano','Partecipanti','Docenti convocati',''].map((t,i) => h('th', { key:i, style:th }, t)))),
+        h('tbody', null, prove.map(p => {
+          const c = calc(p);
+          const principale = fmProvaPrincipale(p, c.docentiConv);
+          const lez = p.lessonId ? (lessons||[]).find(l => String(l.id) === String(p.lessonId)) : null;
+          const altriDoc = (docenti||[]).filter(d => !c.docentiConv.some(x => x.id === String(d.id)));
+          return h(React.Fragment, { key:p.id },
+            h('tr', null,
+              h('td', { style:td }, h('input', { type:'date', value:p.data||'', onChange:e => upd(p.id, { data:e.target.value }), style:inp }),
+                p.data && h('div', { style:{ fontSize:10, color:C.textMuted, marginTop:3 } }, fmtGiorno(p.data).split(' ')[0])),
+              h('td', { style:td }, h('input', { type:'time', value:p.ora||'', onChange:e => upd(p.id, { ora:e.target.value }), style:inp })),
+              h('td', { style:td }, h('input', { type:'number', min:5, step:5, value:p.durata||'', onChange:e => upd(p.id, { durata:e.target.value === '' ? '' : Number(e.target.value) }), style:Object.assign({}, inp, { width:70 }) })),
+              h('td', { style:Object.assign({}, td, { minWidth:200 }) },
+                h('div', { style:{ display:'flex', flexWrap:'wrap', gap:4 } }, braniScaletta.map((b,i) => {
+                  const on = (p.brani||[]).some(x => fmScalNorm(x) === fmScalNorm(b));
+                  return h('button', { key:i, type:'button', onClick:() => toggleBrano(p, b),
+                    style:{ padding:'3px 9px', borderRadius:14, fontSize:11, cursor:'pointer', border:'1px solid '+(on?C.gold:C.border), background:on?C.goldBg:C.surface, color:on?C.gold:C.textMuted, fontWeight:on?600:400 } }, (on?'✓ ':'') + b);
+                }))),
+              h('td', { style:td }, c.partecipanti.length === 0 ? h('span', { style:{ fontSize:11, color:C.textDim } }, '—')
+                : c.partecipanti.map((x,i) => h('div', { key:i, style:{ fontSize:12 } }, fmProvaEtichettaPart(x)))),
+              h('td', { style:td },
+                c.docentiConv.map(d => h('div', { key:d.id, style:{ fontSize:12, display:'flex', alignItems:'center', gap:6 } }, d.nome,
+                  !d.auto && h('button', { onClick:() => upd(p.id, { docentiExtra:(p.docentiExtra||[]).filter(x => String(x) !== d.id) }), title:'Rimuovi', style:{ border:'none', background:'none', color:C.red||'#f87171', cursor:'pointer', fontSize:11 } }, '✕'))),
+                altriDoc.length > 0 && h('select', { value:'', onChange:e => { if (e.target.value) upd(p.id, { docentiExtra:[...(p.docentiExtra||[]), e.target.value] }); }, style:Object.assign({}, inp, { marginTop:4, fontSize:11 }) },
+                  h('option', { value:'' }, '＋ docente'), altriDoc.map(d => h('option', { key:d.id, value:String(d.id) }, d.nome||d.name)))),
+              h('td', { style:td }, h('button', { onClick:() => delProva(p.id), title:'Elimina prova', style:btn({ color:C.red||'#f87171', padding:'4px 9px' }) }, '✕'))),
+            h('tr', null, h('td', { colSpan:7, style:Object.assign({}, td, { background:C.bg, fontSize:11, color:C.textMuted, padding:'6px 10px' }) },
+              h('div', { style:{ display:'flex', gap:14, flexWrap:'wrap', alignItems:'center' } },
+                h('label', null, 'Corso collettivo: ', h('select', { value:p.corsoId||'', onChange:e => upd(p.id, { corsoId:e.target.value }), style:inp },
+                  collettivi.length === 0 ? h('option', { value:'' }, '— nessun corso collettivo —') : collettivi.map(cc => h('option', { key:cc.id, value:cc.id }, cc.name||cc.nome)))),
+                h('label', null, 'Docente principale: ', h('select', { value:principale, onChange:e => upd(p.id, { docenteId:e.target.value }), style:inp },
+                  c.docentiConv.length === 0 ? h('option', { value:'' }, '—') : c.docentiConv.map(d => h('option', { key:d.id, value:d.id }, d.nome)))),
+                h('label', null, 'Sala: ', h('select', { value:p.sala||'', onChange:e => upd(p.id, { sala:e.target.value }), style:inp },
+                  sale.map(s => h('option', { key:s, value:s }, s)))),
+                lez ? h('span', { style:{ color:C.gold, fontWeight:600 } }, '📅 in calendario')
+                    : (p.lessonId ? h('span', { style:{ color:C.textDim } }, '📅 lezione non più presente (verrà ricreata)') : null)))));
+        })))));
+};
+
+const EventoDetail = ({ evento: eventoRaw, students, docenti:docentiED, courses:coursesED, brani:_braniED, onEdit, onDelete, onBack, onUpdate, ruolo:_ruoloED, onUpdateLista, lessons:_lessonsED, setLessons:_setLessonsED, onUpdateProve }) => {
   // [FM-PARTECIPANTI-FIX] partecipanti sempre ricalcolati da programma/scaletta (niente allievi rimossi)
   const evento = React.useMemo(() => ({ ...eventoRaw, partecipanti: derivePartecipanti(eventoRaw, students) }), [eventoRaw, students]);
   const braniCatalog = _braniED || [];
@@ -2284,6 +2558,7 @@ const EventoDetail = ({ evento: eventoRaw, students, docenti:docentiED, courses:
     ...(evento.biglietto?[{id:"biglietti",label:"Biglietteria",icon:"receipt"}]:[]),
     {id:"brani",   label:"Scaletta",     icon:"music"},
     {id:"lista",   label:"Lista brani",  icon:"music"},
+    {id:"prove",   label:"Prove",        icon:"calendar"}, // [FM-PROVE]
     {id:"report",  label:"Report",       icon:"chart"},
   ] : ruoloED === "docente" ? [
     // [FM-DOCENTE-CONCERTI-RO] docente: Lista brani (modificabile) + Scaletta e Partecipanti in SOLA LETTURA
@@ -2680,6 +2955,7 @@ const EventoDetail = ({ evento: eventoRaw, students, docenti:docentiED, courses:
         /* SCALETTA */
         , tab==="brani" && React.createElement(ScalettaTab, { evento: evento, onUpdate: onUpdate, brani: braniCatalog, students: students, docenti: docentiED, courses: coursesED, readOnly: !isAdminED })
         /* LISTA BRANI */
+        , tab==="prove" && isAdminED && React.createElement(ProveTab, { evento: evento, students: students, docenti: docentiED, courses: coursesED, lessons: _lessonsED, setLessons: _setLessonsED, onUpdateProve: onUpdateProve || onUpdate })
         , tab==="lista" && React.createElement(ListaBraniTab, { evento: evento, canEdit: canEditLista, onSaveLista: onUpdateLista || onUpdate, brani: braniCatalog })
 
         /* REPORT */
@@ -2793,7 +3069,7 @@ const EventoDetail = ({ evento: eventoRaw, students, docenti:docentiED, courses:
 };
 
 // ─── CONCERTI VIEW ────────────────────────────────────────────────────────────
-const ConcertiView = ({ students:propStudents, brani:propBraniCV, quickAction, clearQuickAction, userRuolo:_ruoloConc, concerti:propConcerti, setConcerti:propSetConcerti, docenti:propDocentiCV, courses:propCoursesCV }) => {
+const ConcertiView = ({ students:propStudents, brani:propBraniCV, quickAction, clearQuickAction, userRuolo:_ruoloConc, concerti:propConcerti, setConcerti:propSetConcerti, docenti:propDocentiCV, courses:propCoursesCV, lessons:propLessonsCV, setLessons:propSetLessonsCV }) => {
   const ruoloConc = _ruoloConc || "admin";
   const isMobile = useIsMobile();
   const students  = propStudents || INIT_STUDENTS;
@@ -2898,6 +3174,7 @@ const ConcertiView = ({ students:propStudents, brani:propBraniCV, quickAction, c
           scaletta: ev.scaletta||[],
           prenotazioni: ev.prenotazioni||[],
           ...((ev._hasListaBrani || (ev.listaBrani||[]).length) ? { lista_brani: ev.listaBrani||[] } : {}), // [FM-LISTA-BRANI]
+          ...((ev._hasProve || (ev.prove||[]).length) ? { prove: ev.prove||[] } : {}), // [FM-PROVE]
           ora: ev.ora||null, capienza: ev.capienza||null,
         };
         if (isNew) {
@@ -2943,6 +3220,22 @@ const ConcertiView = ({ students:propStudents, brani:propBraniCV, quickAction, c
       }
     } catch(e) { console.warn('[FM] handleUpdateLista exception:', e?.message); }
   };
+  // [FM-PROVE] Salva SOLO le prove (colonna concerti.prove); non tocca programma, scaletta né partecipanti.
+  const handleUpdateProve = async ev => {
+    setConcerti(p=>p.map(x=>x.id===ev.id?ev:x)); setSelected(ev);
+    try {
+      const sb = window.supabaseClient;
+      if (sb) {
+        const { error } = await sb.from('concerti').update({ prove: ev.prove||[] }).eq('id', ev.id);
+        if (error) {
+          console.warn('[FM] prove concerto error:', error.message);
+          alert('⚠️ Prove non salvate:\n'+error.message+(/prove/i.test(error.message)?'\n\nEsegui prima su Supabase la migrazione migrazione_prove_concerti.sql':''));
+        } else {
+          setConcerti(p=>p.map(x=>x.id===ev.id?{...x,_hasProve:true}:x));
+        }
+      }
+    } catch(e) { console.warn('[FM] handleUpdateProve exception:', e?.message); }
+  };
   const handleUpdate = async ev0 => {
     const vecchio = concerti.find(x=>x.id===ev0.id);
     // [FM-SCALETTA-SYNC] stesso allineamento di handleSave, solo se il programma è cambiato
@@ -2962,6 +3255,7 @@ const ConcertiView = ({ students:propStudents, brani:propBraniCV, quickAction, c
           scaletta: ev.scaletta||[],
           prenotazioni: ev.prenotazioni||[],
           ...((ev._hasListaBrani || (ev.listaBrani||[]).length) ? { lista_brani: ev.listaBrani||[] } : {}), // [FM-LISTA-BRANI]
+          ...((ev._hasProve || (ev.prove||[]).length) ? { prove: ev.prove||[] } : {}), // [FM-PROVE]
         };
         const { error } = await sb.from('concerti').update(row).eq('id', ev.id);
         if (error) console.warn('[FM] handleUpdate concerto error:', error.message);
@@ -2975,7 +3269,7 @@ const ConcertiView = ({ students:propStudents, brani:propBraniCV, quickAction, c
   if(selected) return (
     React.createElement(React.Fragment, null
       , React.createElement(EventoDetail, { evento: selected, students: students, docenti: docenti, courses: propCoursesCV||[], brani: propBraniCV||[],
-        ruolo: ruoloConc, onUpdateLista: handleUpdateLista,
+        ruolo: ruoloConc, onUpdateLista: handleUpdateLista, onUpdateProve: handleUpdateProve, lessons: propLessonsCV, setLessons: propSetLessonsCV,
         onEdit: ()=>setModal("edit"),
         onDelete: ()=>setModal("del"),
         onBack: ()=>setSelected(null),

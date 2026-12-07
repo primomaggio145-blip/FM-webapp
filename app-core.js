@@ -672,6 +672,75 @@ const isGiornoChiuso = (dateStr, config) => {
   return null;
 };
 
+// ── [FM-REMINDER-CHIUSURE] Reminder (push / WhatsApp) durante chiusure e festività ──────────
+// Regole:
+//  • festività nazionale segnata come CHIUSA in Impostazioni → Anno & Ricevute: nessun reminder, mai;
+//  • chiusura personalizzata: i reminder sono BLOCCATI finché l'admin non decide (banner in Dashboard).
+//    La decisione è salvata sulla chiusura stessa: c.reminder = { push:bool, whatsapp:bool, giorni:['YYYY-MM-DD',..] }
+//    Un giorno della chiusura riceve i reminder di un canale solo se il canale è true E il giorno è in `giorni`.
+// canale: 'push' | 'whatsapp'
+const fmReminderCanaleBloccato = (dateStr, canale, config) => {
+  if (!dateStr || !config) return false;
+  const holiday = getHoliday(dateStr);
+  if (holiday && (config.festivitaConfig || {})[dateStr] !== false) return true; // festività chiusa
+  const chiusure = Array.isArray(config.giorniChiusi) ? config.giorniChiusi : [];
+  let inChiusura = false;
+  for (const c of chiusure) {
+    if (!c || !c.da) continue;
+    if (dateStr < c.da || dateStr > (c.a || c.da)) continue;
+    inChiusura = true;
+    const r = c.reminder;
+    const consentito = !!(r && r[canale] === true && Array.isArray(r.giorni) && r.giorni.includes(dateStr));
+    if (!consentito) return true; // non deciso, oppure non abilitato per questo canale/giorno
+  }
+  return false;
+};
+
+// Giorni (YYYY-MM-DD) di una chiusura personalizzata, max 120 per sicurezza
+const fmGiorniChiusura = (c) => {
+  if (!c || !c.da) return [];
+  const fine = c.a && c.a >= c.da ? c.a : c.da;
+  const out = [];
+  let d = new Date(c.da + 'T00:00:00');
+  while (out.length < 120) {
+    const s = yyyymmdd(d);
+    if (s > fine) break;
+    out.push(s);
+    d.setDate(d.getDate() + 1);
+  }
+  return out;
+};
+
+// Chiusure personalizzate non ancora finite per le quali l'admin NON ha ancora deciso sui reminder
+const fmChiusureReminderDaDecidere = (config, oggiStr) => {
+  const oggi = oggiStr || yyyymmdd(new Date());
+  const chiusure = Array.isArray(config && config.giorniChiusi) ? config.giorniChiusi : [];
+  const out = [];
+  chiusure.forEach((c, idx) => {
+    if (!c || !c.da) return;
+    if ((c.a && c.a >= c.da ? c.a : c.da) < oggi) return; // già conclusa
+    if (c.reminder && c.reminder.deciso === true) return;
+    out.push({ idx, c });
+  });
+  return out;
+};
+
+// Elenco dei giorni bloccati per canale nei prossimi `giorniAvanti` giorni.
+// Viene pubblicato su sito_config.reminderBloccati così le Edge Function (send-push,
+// whatsapp-reminder) possono controllarlo senza replicare la logica delle festività.
+const fmCalcolaReminderBloccati = (config, giorniAvanti) => {
+  const n = giorniAvanti || 400;
+  const res = { push: [], whatsapp: [] };
+  const d = new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate() - 1);
+  for (let i = 0; i < n; i++) {
+    const s = yyyymmdd(d);
+    if (fmReminderCanaleBloccato(s, 'push', config)) res.push.push(s);
+    if (fmReminderCanaleBloccato(s, 'whatsapp', config)) res.whatsapp.push(s);
+    d.setDate(d.getDate() + 1);
+  }
+  return res;
+};
+
 // Pattern CSS per giorno chiuso (righe oblique)
 const CHIUSO_PATTERN = 'repeating-linear-gradient(135deg,transparent,transparent 5px,rgba(0,0,0,0.04) 5px,rgba(0,0,0,0.04) 10px)';
 

@@ -317,6 +317,9 @@
       // [FM-LISTA-BRANI] lista brani proposti (allievi la consultano); _hasListaBrani = la colonna esiste sul DB
       listaBrani: pj(r.lista_brani, []),
       _hasListaBrani: Object.prototype.hasOwnProperty.call(r, 'lista_brani'),
+      // [FM-PROVE] prove del concerto (colonna jsonb `prove`); _hasProve = la colonna esiste sul DB
+      prove: pj(r.prove, []),
+      _hasProve: Object.prototype.hasOwnProperty.call(r, 'prove'),
       partecipanti: (partecipantiDaTabella && partecipantiDaTabella.length>0) ? partecipantiDaTabella : pj(r.partecipanti, []),
       prenotazioni: pj(r.prenotazioni, []),
     };
@@ -562,6 +565,8 @@
         // [FM-LISTA-BRANI] inviata solo se la colonna esiste (migrazione eseguita) o se c'è una lista:
         // così, prima della migrazione, il salvataggio degli altri concerti non si rompe
         ...((c._hasListaBrani || (c.listaBrani || []).length) ? { lista_brani: c.listaBrani || [] } : {}),
+        // [FM-PROVE] come lista_brani: inviata solo se la colonna esiste o se ci sono prove
+        ...((c._hasProve || (c.prove || []).length) ? { prove: c.prove || [] } : {}),
       };
     },
     prenotazioni_sala(p) {
