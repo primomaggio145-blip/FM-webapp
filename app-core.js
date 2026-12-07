@@ -38,6 +38,16 @@ function fmDocenteConvocato(l, docenteId, nome) {
   return lista.some(d => ids.includes(String(d.id)) && String(d.nome || d.name || '').toLowerCase().trim() === n);
 }
 
+// [FM-PROVE-COMPENSO] Lezioni create dalla tab PROVE di un concerto (l.provaConcertoId = id del concerto).
+// Sono pagate a TUTTI i docenti coinvolti (principale + convocati) con la voce "PROVE CONCERTO":
+// 1 lezione = 1 tariffa del docente (come le altre lezioni), purché la presenza sia segnata (isLezionePagabile).
+const fmIsProvaConcerto = (l) => !!(l && l.provaConcertoId);
+const fmProvaConcertoDelDocente = (l, docenteId) => {
+  if (!fmIsProvaConcerto(l) || docenteId == null || docenteId === '') return false;
+  const id = String(docenteId);
+  return String(l.teacherId == null ? '' : l.teacherId) === id || fmConvocatiIds(l).includes(id);
+};
+
 // ─── COLORE ACCENTO PERSONALIZZABILE ───────────────────────────────────────────
 // C è un oggetto condiviso letto "dal vivo" ad ogni render da tutti i componenti
 // (C.gold, C.sidebar, ecc. non vengono mai copiati in variabili locali stabili).

@@ -10551,6 +10551,8 @@ const CollectiveLessonForm = ({ initial, duplicata, courses, students, docenti:_
       // [FM-COLL-CONVOCATI] mai il docente principale, solo docenti esistenti
       docentiConvocati: docentiConv.map(String)
         .filter(id => id !== String(form.teacherId) && docenti.some(d => String(d.id) === id)),
+      // [FM-PROVE-COMPENSO] lezione nata dalla tab PROVE di un concerto: il legame resta anche se la si modifica da qui
+      ...(initial && initial.provaConcertoId ? { provaConcertoId: initial.provaConcertoId } : {}),
     };
     const conflitti = trovaConflittiOrario(nuovaLezione, _lessonsCLF || []);
     if (conflitti.length > 0) { setConflittiOrario(conflitti); return; }
@@ -15373,7 +15375,7 @@ const SpesaForm = ({ initial, onSave, onClose, docenti:_docentiFSp, categorie:_c
     ? (_lessonsSF||[]).filter(l => {
         if(l.attendance==='recuperata') return false;
         if(isProva(l)) return false;
-        if(!matchTeacherSF(docenteSel, l.teacher)) return false;
+        if(!(matchTeacherSF(docenteSel, l.teacher) || fmProvaConcertoDelDocente(l, docenteSel.id))) return false;   // [FM-PROVE-COMPENSO]
         const att = l.attendance || '';
         if(att!=='presente' && att!=='assente' && att!=='recupero' && att!=='non_recuperata') return false;
         const [ly,lm] = (l.date||'').split("-").map(Number);

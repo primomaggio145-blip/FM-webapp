@@ -2652,6 +2652,7 @@ const DashboardView = ({ appUser, onNavigate, config:propConfig, setConfig:propS
       : myDocNome;
     // Helper per matchare una lezione al docente loggato
     const matchDocLezione = (l) => {
+      if (myDocRecord && fmProvaConcertoDelDocente(l, myDocRecord.id)) return true;   // [FM-PROVE-COMPENSO] prove concerto: anche i convocati
       if (!myDocTeacherKey) return false;
       const t = (l.teacher || l.docente || '').toLowerCase().trim();
       const k = myDocTeacherKey.toLowerCase().trim();

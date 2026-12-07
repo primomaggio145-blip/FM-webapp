@@ -196,6 +196,8 @@
       _hasEtichetta: Object.prototype.hasOwnProperty.call(r, 'etichetta'),
       // [FM-COLL-CONVOCATI] docenti convocati alla collettiva (array di id); jsonb, ma tollera stringa JSON.
       // _hasDocentiConvocati = la colonna esiste sul DB (non si scrive prima della migrazione SQL)
+      provaConcertoId: r.prova_concerto_id || null,   // [FM-PROVE-COMPENSO]
+      _hasProvaConcertoId: Object.prototype.hasOwnProperty.call(r, 'prova_concerto_id'),
       docentiConvocati: (() => {
         const v = _parseJsonDeep(r.docenti_convocati, []);
         return Array.isArray(v) ? v.map(String).filter(Boolean) : [];
@@ -463,6 +465,7 @@
         // [FM-ETICHETTA-COLL] scritta solo se valorizzata o se la colonna esiste già (per poterla svuotare)
         ...((l.etichetta || l._hasEtichetta) ? { etichetta: (l.etichetta || '').trim() || null } : {}),
         // [FM-COLL-CONVOCATI] array jsonb (non stringa); scritta solo se valorizzata o se la colonna esiste già
+        ...((l.provaConcertoId || l._hasProvaConcertoId) ? { prova_concerto_id: l.provaConcertoId || null } : {}),   // [FM-PROVE-COMPENSO]
         ...(((l.docentiConvocati && l.docentiConvocati.length) || l._hasDocentiConvocati)
             ? { docenti_convocati: (l.docentiConvocati && l.docentiConvocati.length) ? l.docentiConvocati.map(String) : null } : {}),
         // [FM-STUDENTS-JSONB] La colonna è jsonb: va inviato l'ARRAY, non JSON.stringify().

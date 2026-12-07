@@ -625,7 +625,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
       })
       .filter(s => s._corsiConDocente.length > 0);
   };
-  const lezioniD = (d) => lessons.filter(l => l.date && matchTeacher(d, l.teacher) && l.attendance !== 'recuperata');
+  const lezioniD = (d) => lessons.filter(l => l.date && (matchTeacher(d, l.teacher) || fmProvaConcertoDelDocente(l, d.id)) && l.attendance !== 'recuperata'); // [FM-PROVE-COMPENSO]
 
   // Calcoli mensili basati su lezioni effettive
   const nowDate   = new Date(today);
@@ -641,7 +641,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
   const lezioniMese = (d, m, y) => lessons.filter(l => {
     if(l.attendance === 'recuperata') return false;
     if(isProva(l)) return false;
-    if(!matchTeacher(d, l.teacher)) return false;
+    if(!(matchTeacher(d, l.teacher) || fmProvaConcertoDelDocente(l, d.id))) return false;   // [FM-PROVE-COMPENSO] prove concerto: pagate anche ai convocati
     const att = l.attendance || '';
     if(att !== 'presente' && att !== 'assente' && att !== 'recupero' && att !== 'non_recuperata') return false;
     const [ly,lm] = (l.date||'').split("-").map(Number);
@@ -676,7 +676,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
   // Tutte le lezioni del mese di un docente (per conteggio totale)
   const tutteLezioniMese = (d, m, y) => lessons.filter(l => {
     if(l.attendance === 'recuperata') return false;
-    if(!matchTeacher(d, l.teacher)) return false;
+    if(!(matchTeacher(d, l.teacher) || fmProvaConcertoDelDocente(l, d.id))) return false;   // [FM-PROVE-COMPENSO]
     const [ly,lm] = (l.date||'').split("-").map(Number);
     return ly===y && lm===m;
   });
@@ -1903,6 +1903,8 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
                       , React.createElement('span', { style: {fontSize:13,fontWeight:500}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 10467}}, l.student)
                       , l.__prova && React.createElement('span', { style: {fontSize:10,background:`${C.gold}20`,color:C.gold,
                           border:`1px solid ${C.gold}50`,borderRadius:4,padding:"1px 6px",letterSpacing:"0.05em",fontWeight:700}}, "PROVA")
+                      , !l.__prova && fmIsProvaConcerto(l) && React.createElement('span', { style: {fontSize:10,background:`${C.purple}18`,color:C.purple,
+                          border:`1px solid ${C.purple}50`,borderRadius:4,padding:"1px 6px",letterSpacing:"0.05em",fontWeight:700}}, "PROVE CONCERTO")   /* [FM-PROVE-COMPENSO] */
                     )
                     , React.createElement('div', { style: {fontSize:11,color:C.textMuted}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 10468}}, fmTestoPiano(l.topic)||"—")
                   )

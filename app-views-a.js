@@ -2388,6 +2388,7 @@ const fmProvaALezione = (prova, evento, ctx) => {
     gruppoId: (existing && existing.gruppoId) || null, gruppoNome: (existing && existing.gruppoNome) || null,
     etichetta: 'Prova ' + (evento.titolo||'concerto'),
     docentiConvocati: calc.docentiConv.map(d => d.id).filter(id => id !== principale),
+    provaConcertoId: evento.id,   // [FM-PROVE-COMPENSO] pagata a tutti i docenti coinvolti come "PROVE CONCERTO"
   };
   return { lezione };
 };
@@ -2500,6 +2501,10 @@ const ProveTab = ({ evento, students, docenti, courses, lessons, setLessons, onU
               h('td', { style:Object.assign({}, td, { minWidth:200 }) },
                 h('div', { style:{ display:'flex', flexWrap:'wrap', gap:4 } }, braniScaletta.map((b,i) => {
                   const on = (p.brani||[]).some(x => fmScalNorm(x) === fmScalNorm(b));
+                  // un brano già scelto in un'altra prova non si può selezionare di nuovo (resta visibile, non cliccabile)
+                  const altra = !on ? prove.find(o => o.id !== p.id && (o.brani||[]).some(x => fmScalNorm(x) === fmScalNorm(b))) : null;
+                  if (altra) return h('span', { key:i, title:'Già in prova il ' + (altra.data ? new Date(altra.data+'T00:00:00').toLocaleDateString('it-IT') : 'giorno da definire'),
+                    style:{ padding:'3px 9px', borderRadius:14, fontSize:11, border:'1px dashed '+C.border, background:C.bg, color:C.textDim, textDecoration:'line-through', cursor:'not-allowed', opacity:.6 } }, b);
                   return h('button', { key:i, type:'button', onClick:() => toggleBrano(p, b),
                     style:{ padding:'3px 9px', borderRadius:14, fontSize:11, cursor:'pointer', border:'1px solid '+(on?C.gold:C.border), background:on?C.goldBg:C.surface, color:on?C.gold:C.textMuted, fontWeight:on?600:400 } }, (on?'✓ ':'') + b);
                 }))),
