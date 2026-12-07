@@ -2386,7 +2386,7 @@ const fmProvaALezione = (prova, evento, ctx) => {
     repertorioIds: (existing && existing.repertorioIds) || [],
     durata: Number(prova.durata) || 60,
     gruppoId: (existing && existing.gruppoId) || null, gruppoNome: (existing && existing.gruppoNome) || null,
-    etichetta: 'Prova ' + (evento.titolo||'concerto'),
+    etichetta: (prova.brani||[]).map(b => String(b).trim()).filter(Boolean).join(' | '),   // brani da provare, es. "Brano A | Brano B"
     docentiConvocati: calc.docentiConv.map(d => d.id).filter(id => id !== principale),
     provaConcertoId: evento.id,   // [FM-PROVE-COMPENSO] pagata a tutti i docenti coinvolti come "PROVE CONCERTO"
   };
