@@ -24,19 +24,22 @@
   //   table  : nome tabella · apply: q => q.eq(...).order(...) (filtri/ordinamenti) · selectStr: default '*'
   //   ritorna { data, error } come una query normale.
   const FETCH_PAGE = 1000;
+  // [FM-DISKIO] Prima ogni pagina chiedeva { count: 'exact' }: PostgREST eseguiva un count(*) completo
+  // sulle righe filtrate a OGNI richiesta (query da 2-5 s su lezioni, causa del Disk IO alto).
+  // Ora nessun conteggio: si legge a pagine e ci si ferma alla prima pagina più corta di FETCH_PAGE
+  // (o vuota). NB: presuppone che il "Max rows" dell'API Supabase sia >= FETCH_PAGE (default 1000);
+  // se lo abbassi nelle impostazioni API, abbassa di conseguenza anche FETCH_PAGE.
   async function fetchAllRows(table, apply, selectStr) {
     const sbx = window.supabaseClient;
     const out = [];
-    let total = null;
     for (let guard = 0; guard < 500; guard++) {
-      let q = sbx.from(table).select(selectStr || '*', { count: 'exact' });
+      let q = sbx.from(table).select(selectStr || '*');
       if (apply) q = apply(q);
-      const { data, error, count } = await q.order('id', { ascending: true }).range(out.length, out.length + FETCH_PAGE - 1);
+      const { data, error } = await q.order('id', { ascending: true }).range(out.length, out.length + FETCH_PAGE - 1);
       if (error) return { data: null, error };
-      if (total == null && typeof count === 'number') total = count;
       if (!data || !data.length) break;
       out.push(...data);
-      if (total != null && out.length >= total) break;
+      if (data.length < FETCH_PAGE) break;
     }
     return { data: out, error: null };
   }
@@ -822,7 +825,7 @@
     if (!sb) return;
     try {
       const oggi = new Date().toISOString().split('T')[0];
-      const { data, error } = await sb.from('lezioni').select('*')
+      const { data, error } = await sb.from('lezioni').select('id,student,contact_name,phone,data,ora')
         .eq('nuovo_iscritto', true)
         .is('studente_id', null)
         .lt('data', oggi)
@@ -1382,10 +1385,31 @@
       return daPreservare.length ? [...freshList, ...daPreservare] : freshList;
     }
 
+    // [FM-DISKIO] Debounce + coalescing per tabella: una raffica di eventi (es. generazione di molte
+    // lezioni ricorrenti) produce UNA sola rilettura invece di una per evento; se arriva un evento
+    // mentre la rilettura è in corso, ne parte al massimo un'altra subito dopo. Attesa massima 5 s.
+    const _rtState = {};
+    function scheduleRealtime(t, fn, delay) {
+      const st = _rtState[t] || (_rtState[t] = { timer: null, running: false, pending: false, first: 0 });
+      const go = async () => {
+        st.timer = null; st.first = 0;
+        if (st.running) { st.pending = true; return; }
+        st.running = true;
+        try { await fn(); } catch (e) { warn('realtime', t, e); }
+        st.running = false;
+        if (st.pending) { st.pending = false; st.timer = setTimeout(go, delay); }
+      };
+      const now = Date.now();
+      if (!st.first) st.first = now;
+      if (st.timer) clearTimeout(st.timer);
+      const wait = (now - st.first >= 5000) ? 0 : delay;
+      st.timer = setTimeout(go, wait);
+    }
+
     cfg.forEach(({ t, k, o, a }) => {
       try {
         sb.channel(`fm4:${t}`)
-          .on('postgres_changes', { event: '*', schema: 'public', table: t }, async () => {
+          .on('postgres_changes', { event: '*', schema: 'public', table: t }, () => scheduleRealtime(t, async () => {
             // Per 'lezioni': carica solo oggi + ultime modifiche (non tutto il DB)
             if (t === 'lezioni') {
               const todayISO = new Date().toISOString().split('T')[0];
@@ -1435,7 +1459,7 @@
             const adapted = proteggiPendenti(k, [...freshFetched.map(a), ...existingRecenti]);
             _prev[k] = adapted;
             if (window.__FM_RELOAD__) window.__FM_RELOAD__({ [k]: adapted });
-          })
+          }, t === 'lezioni' ? 800 : 1500))
           .subscribe();
       } catch(e) { warn('subscribe error', t, e); }
     });

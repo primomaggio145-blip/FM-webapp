@@ -740,6 +740,8 @@ function App() {
     // ── Polling leggero ogni 45s: solo dati del giorno + notifiche ────────────
     // Il refresh COMPLETO (tutti i record) rimane solo sul pulsante manuale ⟳
     let _polling = false;
+    let _lastPollOk = 0;      // [FM-DISKIO] timestamp ultimo poll completato
+    let _lastRecCheck = 0;    // [FM-DISKIO] timestamp ultimo controllo recuperi scaduti
     window.__FM_POLL_TODAY__ = async function() {
       if (_polling) return;
       _polling = true;
@@ -748,7 +750,10 @@ function App() {
         if (!sb) return;
         const todayISO = new Date().toISOString().split('T')[0];
         // Soglia "recente": tutto ciò che è stato modificato negli ultimi 10 minuti
-        const recentThreshold = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+        // [FM-DISKIO] Finestra "recente": almeno 10 minuti, ma estesa fino all'ultimo poll riuscito
+        // (+1 min di margine) così, se il poll viene saltato (scheda in background), non si perdono modifiche.
+        const _winMs = Math.max(10 * 60 * 1000, _lastPollOk ? (Date.now() - _lastPollOk + 60000) : 0);
+        const recentThreshold = new Date(Date.now() - _winMs).toISOString();
 
         // 1. Lezioni di OGGI + lezioni modificate di recente (nuove ricorrenti, nuove prove, modifiche stato)
         //    Due query leggere invece di scaricare tutto il DB
@@ -819,7 +824,10 @@ function App() {
 
         // 4. Auto-marca recuperi scaduti come ASSENTE
         // Lezioni con inRecupero=true e recuperoScadenza < oggi → assente (così il docente viene pagato)
+        // [FM-DISKIO] Controllo (e scrittura) al massimo ogni 30 minuti invece di ogni poll.
         try {
+          if (Date.now() - _lastRecCheck < 30 * 60 * 1000) throw { skip: true };
+          _lastRecCheck = Date.now();
           const todayISO2 = new Date().toISOString().split('T')[0];
           const { data: scaduti } = await sb.from('lezioni')
             .select('id,student,teacher,data')
@@ -849,8 +857,9 @@ function App() {
             }
           }
         } catch(eRec) {
-          console.warn('[FM] Auto-mark recuperi error:', eRec?.message);
+          if (!(eRec && eRec.skip)) console.warn('[FM] Auto-mark recuperi error:', eRec?.message);
         }
+        _lastPollOk = Date.now();
 
       } catch(e) {
         console.warn('[FM] Poll today error:', e);
@@ -859,8 +868,11 @@ function App() {
       }
     };
 
+    let _pollSchoolTick = 0;
     const _pollInterval = setInterval(function() {
-      // Poll adattivo: ogni 60s durante l'orario scolastico (8-20), ogni 5 minuti di notte
+      // [FM-DISKIO] Poll adattivo: ogni 3 minuti durante l'orario scolastico (8-20), ogni 5 di notte;
+      // salta il poll se la scheda è in background (al ritorno in primo piano riparte subito).
+      // Il reminder lezioni resta controllato ogni minuto (usa solo dati già in memoria).
       const h = new Date().getHours();
       const isScoolHours = h >= 8 && h < 20;
       if (!isScoolHours) {
@@ -869,11 +881,19 @@ function App() {
         if (_pollNightCounter < 5) return;
         _pollNightCounter = 0;
       }
-      window.__FM_POLL_TODAY__ && window.__FM_POLL_TODAY__();
+      const doPoll = !isScoolHours || (++_pollSchoolTick % 3 === 0);
+      if (doPoll && !document.hidden) window.__FM_POLL_TODAY__ && window.__FM_POLL_TODAY__();
       // ── Reminder lezioni 1h prima ────────────────────────────────────────
       window.__FM_CHECK_LESSON_REMINDER__ && window.__FM_CHECK_LESSON_REMINDER__();
     }, 60000);
     var _pollNightCounter = 0;
+    // [FM-DISKIO] Al ritorno in primo piano: poll immediato se l'ultimo è più vecchio di 2 minuti
+    const _pollOnVisible = function() {
+      if (!document.hidden && (Date.now() - _lastPollOk) > 120000) {
+        window.__FM_POLL_TODAY__ && window.__FM_POLL_TODAY__();
+      }
+    };
+    document.addEventListener('visibilitychange', _pollOnVisible);
 
     // ── Reminder lezioni: controlla ogni minuto se c'è una lezione tra 55-65 min ──
     // Prima chiamata dopo 5 secondi (per dare tempo al DB di caricare le lezioni)
@@ -1037,6 +1057,7 @@ function App() {
       window.__FM_HIDE_MODAL__ = null;
       window.removeEventListener('beforeunload', handleBeforeUnload);
       clearInterval(_pollInterval);
+      document.removeEventListener('visibilitychange', _pollOnVisible);
     };
   }, []);
   // ─────────────────────────────────────────────────────────────
