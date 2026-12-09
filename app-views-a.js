@@ -424,7 +424,10 @@ const RepertorioView = ({ brani:propBrani, setBrani:propSetBrani, students:_prop
           const allieviVers = fmAllieviVersioneBrano(
             { id: branoId, title: branoTitle, versioni: versioni||[] }, vIdx,
             (window.__FM_DATA__&&window.__FM_DATA__.lessons)||_lessonsRep||[], _studBranoRepAll||[]);
-          if (esistente) {
+          if (programma.filter(p=>sid(p.branoId)===sid(branoId)).length > 1) {
+            // [FM-BRANI-RIPETUTI] più esecuzioni: esecutori e versione si gestiscono dal modale del concerto
+            nuovoProgramma = programma.map(p=>sid(p.branoId)===sid(branoId) ? {...p, branoTitle, composer:branoComposer||''} : p);
+          } else if (esistente) {
             // stessa versione già nel programma e versione senza allievi: non cancella quanto già presente
             const stessaVersione = esistente.versioneIdx != null && Number(esistente.versioneIdx)===vIdx;
             const allievi = (allieviVers.length===0 && stessaVersione) ? (esistente.allievi||[]) : allieviVers;
@@ -1315,7 +1318,7 @@ const EventoForm = ({ initial, students, brani:_braniEv, docenti:_docentiEv, onS
   const docentiEv = (_docentiEv && _docentiEv.length) ? _docentiEv : (window.__docenti__ || []); // [FM-PROGRAMMA-AUTO] docenti aggiungibili come esecutori
   const def = initial || {id:"",tipo:"saggio",titolo:"",data:"",ora:"",luogo:"",capienza:100,
     biglietto:false,prezzoBiglietto:0,stato:"programmato",descrizione:"",note:"",programma:[],partecipanti:[],prenotazioni:[]};
-  const [f,setF] = useState({...def, titolo: def.titolo||'', programma:def.programma||[], partecipanti:def.partecipanti||[]});
+  const [f,setF] = useState(()=>({...def, titolo: def.titolo||'', programma:(def.programma||[]).map((p,i)=>p.id?p:{...p,id:'pb'+Date.now()+'_'+i}), partecipanti:def.partecipanti||[]}));
   const set = (k,v) => setF(p=>({...p,[k]:v}));
   const tp  = tipoEv(f.tipo);
   const hasProgramma  = ["saggio","concerto","pubblico"].includes(f.tipo);
@@ -1324,30 +1327,32 @@ const EventoForm = ({ initial, students, brani:_braniEv, docenti:_docentiEv, onS
   const _lezEv = (window.__FM_DATA__&&window.__FM_DATA__.lessons)||[]; // [FM-FIX-VERSIONE-CONCERTO] lezioni: servono per sapere gli allievi di ogni versione
   const addBranoProg = (bid) => {
     if(!bid) return;
-    if((f.programma||[]).find(p=>p.branoId===bid)) return;
     const b = braniEv.find(x=>x.id===bid);
     if(!b) return;
     // [FM-FIX-VERSIONE-CONCERTO] entrano SOLO gli allievi della versione scelta (default: prima versione con allievi); rimovibili, altri aggiungibili a mano
     const vIdx = fmVersioneDefaultBrano(b, _lezEv, students);
-    const auto = fmAllieviVersioneBrano(b, vIdx, _lezEv, students);
-    set("programma", [...(f.programma||[]), {id:"pb"+Date.now(),branoId:bid,branoTitle:b.title||"",composer:b.composer||"",versioneIdx:vIdx,allievi:auto,docenti:[]}]);
+    // [FM-BRANI-RIPETUTI] il brano può ripetersi: nella nuova esecuzione non si ripropongono gli allievi già nelle altre
+    const giaDentro = new Set((f.programma||[]).filter(p=>p.branoId===bid).flatMap(p=>(p.allievi||[]).map(a=>String(a.studentId))));
+    const auto = fmAllieviVersioneBrano(b, vIdx, _lezEv, students).filter(a=>!giaDentro.has(String(a.studentId)));
+    set("programma", [...(f.programma||[]), {id:"pb"+Date.now()+"_"+Math.random().toString(36).slice(2,6),branoId:bid,branoTitle:b.title||"",composer:b.composer||"",versioneIdx:vIdx,allievi:auto,docenti:[]}]);
   };
   // [FM-FIX-VERSIONE-CONCERTO] cambio versione di un brano già nel programma: gli allievi diventano quelli della nuova versione (i docenti restano)
-  const cambiaVersioneProg = (bid, vIdx) => {
-    const b = braniEv.find(x=>x.id===bid); if(!b) return;
-    set("programma",(f.programma||[]).map(p=>p.branoId!==bid ? p : {...p, versioneIdx:vIdx, allievi:fmAllieviVersioneBrano(b,vIdx,_lezEv,students)}));
+  const cambiaVersioneProg = (pid, vIdx) => {
+    const voce = (f.programma||[]).find(p=>p.id===pid); if(!voce) return;
+    const b = braniEv.find(x=>x.id===voce.branoId); if(!b) return;
+    set("programma",(f.programma||[]).map(p=>p.id!==pid ? p : {...p, versioneIdx:vIdx, allievi:fmAllieviVersioneBrano(b,vIdx,_lezEv,students)}));
   };
-  const remBranoProg = (bid) => set("programma",(f.programma||[]).filter(p=>p.branoId!==bid));
-  const toggleAllievoBrano = (bid,sid,sname) => {
+  const remBranoProg = (pid) => set("programma",(f.programma||[]).filter(p=>p.id!==pid));
+  const toggleAllievoBrano = (pid,sid,sname) => {
     set("programma",(f.programma||[]).map(p=>{
-      if(p.branoId!==bid) return p;
+      if(p.id!==pid) return p;
       const has=(p.allievi||[]).find(a=>a.studentId===sid);
       return {...p, allievi:has?p.allievi.filter(a=>a.studentId!==sid):[...(p.allievi||[]),{studentId:sid,studentName:sname}]};
     }));
   };
-  const toggleDocenteBrano = (bid,did,dname) => {
+  const toggleDocenteBrano = (pid,did,dname) => {
     set("programma",(f.programma||[]).map(p=>{
-      if(p.branoId!==bid) return p;
+      if(p.id!==pid) return p;
       const cur=p.docenti||[]; const has=cur.some(d=>String(d.docenteId)===String(did));
       return {...p, docenti: has?cur.filter(d=>String(d.docenteId)!==String(did)):[...cur,{docenteId:did,docenteName:dname}]};
     }));
@@ -1419,13 +1424,15 @@ const EventoForm = ({ initial, students, brani:_braniEv, docenti:_docentiEv, onS
               style:{width:"100%",background:C.bg,border:`1px solid ${C.border}`,borderRadius:8,
                 color:C.textMuted,fontSize:13,padding:"10px 14px",fontFamily:"'Open Sans',sans-serif",appearance:"none",cursor:"pointer",marginBottom:12} }
             , React.createElement('option', {value:""}, braniEv.length===0?"Nessun brano nel catalogo":"+ Seleziona brano da aggiungere...")
-            , braniEv.filter(b=>!(f.programma||[]).find(p=>p.branoId===b.id)).map(b=>
-                React.createElement('option', {key:b.id,value:b.id}, b.title, b.composer?` — ${b.composer}`:"")
+            , braniEv.map(b=>{
+                const n = (f.programma||[]).filter(p=>p.branoId===b.id).length;
+                return React.createElement('option', {key:b.id,value:b.id}, b.title, b.composer?` — ${b.composer}`:"", n?`  (già in programma ×${n})`:"");
+              }
               )
           )
           , (f.programma||[]).length===0 && React.createElement('div', {style:{textAlign:"center",padding:"16px 0",color:C.textDim,fontSize:12,border:"1px dashed "+C.border,borderRadius:8}}, "Nessun brano selezionato")
           , (f.programma||[]).map((prog,pidx)=>
-            React.createElement('div', {key:prog.branoId, style:{background:C.bg,border:`1px solid ${C.border}`,borderRadius:10,padding:"12px 14px",marginBottom:8}}
+            React.createElement('div', {key:prog.id, style:{background:C.bg,border:`1px solid ${C.border}`,borderRadius:10,padding:"12px 14px",marginBottom:8}}
               , React.createElement('div', {style:{display:"flex",alignItems:"center",gap:8,marginBottom:8}}
                 , React.createElement('div', {style:{width:24,height:24,borderRadius:4,background:C.goldBg,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700,color:C.gold,flexShrink:0}}, pidx+1)
                 , React.createElement('div', {style:{flex:1,minWidth:0}}
@@ -1436,7 +1443,7 @@ const EventoForm = ({ initial, students, brani:_braniEv, docenti:_docentiEv, onS
                       const bC = braniEv.find(b=>b.id===prog.branoId); const vsC = (bC&&bC.versioni)||[];
                       if (vsC.length<2) return null;
                       const vCur = (prog.versioneIdx!=null && vsC[prog.versioneIdx]) ? prog.versioneIdx : fmVersioneDefaultBrano(bC,_lezEv,students);
-                      return React.createElement('select', {value:vCur, onChange:e=>cambiaVersioneProg(prog.branoId, parseInt(e.target.value)||0),
+                      return React.createElement('select', {value:vCur, onChange:e=>cambiaVersioneProg(prog.id, parseInt(e.target.value)||0),
                           style:{marginTop:4,fontSize:11,padding:'3px 6px',borderRadius:6,border:`1px solid ${C.border}`,background:C.surface,color:C.text,maxWidth:'100%'}}
                         , vsC.map((v,vi)=>React.createElement('option',{key:vi,value:vi},
                             ([v.strumento||bC.strumento, v.tonalita].filter(Boolean).join(' - ')||('Versione '+(vi+1))) + ' (' + fmAllieviVersioneBrano(bC,vi,_lezEv,students).length + ' allievi)'))
@@ -1444,7 +1451,7 @@ const EventoForm = ({ initial, students, brani:_braniEv, docenti:_docentiEv, onS
                     })()
                 )
 
-                , React.createElement('button', {onClick:()=>remBranoProg(prog.branoId),style:{background:"none",border:"none",cursor:"pointer",color:C.textDim,padding:4,display:"flex"},onMouseEnter:e=>e.currentTarget.style.color=C.red,onMouseLeave:e=>e.currentTarget.style.color=C.textDim}
+                , React.createElement('button', {onClick:()=>remBranoProg(prog.id),style:{background:"none",border:"none",cursor:"pointer",color:C.textDim,padding:4,display:"flex"},onMouseEnter:e=>e.currentTarget.style.color=C.red,onMouseLeave:e=>e.currentTarget.style.color=C.textDim}
                   , React.createElement(Ic,{n:"x",size:12,stroke:"currentColor"})
                 )
               )
@@ -1469,12 +1476,12 @@ const EventoForm = ({ initial, students, brani:_braniEv, docenti:_docentiEv, onS
                     , React.createElement('div', {style:{fontSize:10,color:C.textMuted,textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:6}}, "Esecutori:")
                     , (selAl.length+selDoc.length)===0 && React.createElement('div', {style:{fontSize:11,color:C.textDim,fontStyle:"italic",marginBottom:6}}, collegati.length===0 ? "Nessun allievo collegato al brano — aggiungi gli esecutori qui sotto" : "Nessun esecutore selezionato")
                     , (selAl.length+selDoc.length)>0 && React.createElement('div', {style:{display:"flex",flexWrap:"wrap",gap:6,marginBottom:8}}
-                      , selAl.map(a=>chip("a"+a.studentId, a.studentName, tp.hex, ()=>toggleAllievoBrano(prog.branoId,a.studentId,a.studentName)))
-                      , selDoc.map(d=>chip("d"+d.docenteId, "🎓 "+d.docenteName, C.teal, ()=>toggleDocenteBrano(prog.branoId,d.docenteId,d.docenteName)))
+                      , selAl.map(a=>chip("a"+a.studentId, a.studentName, tp.hex, ()=>toggleAllievoBrano(prog.id,a.studentId,a.studentName)))
+                      , selDoc.map(d=>chip("d"+d.docenteId, "🎓 "+d.docenteName, C.teal, ()=>toggleDocenteBrano(prog.id,d.docenteId,d.docenteName)))
                     )
                     , nonInclusi.length>0 && React.createElement('div', {style:{display:"flex",flexWrap:"wrap",alignItems:"center",gap:6,marginBottom:8}}
                       , React.createElement('span', {style:{fontSize:11,color:C.textDim}}, "Collegati al brano, non inclusi:")
-                      , nonInclusi.map(c=>React.createElement('button', {key:"n"+c.studentId,type:"button",onClick:()=>toggleAllievoBrano(prog.branoId,c.studentId,c.studentName),
+                      , nonInclusi.map(c=>React.createElement('button', {key:"n"+c.studentId,type:"button",onClick:()=>toggleAllievoBrano(prog.id,c.studentId,c.studentName),
                           style:{padding:"2px 9px",borderRadius:14,border:`1px dashed ${C.border}`,background:"transparent",color:C.textMuted,fontSize:11,cursor:"pointer",fontFamily:"'Open Sans',sans-serif"}}, "+ "+c.studentName))
                     )
                     , React.createElement(RicercaESeleziona, {
@@ -1483,7 +1490,7 @@ const EventoForm = ({ initial, students, brani:_braniEv, docenti:_docentiEv, onS
                         renderOption: it => (it.tipo==="docente"?"🎓 ":"")+it.nome+(it.tipo==="docente"?" (docente)":""),
                         placeholder: "Aggiungi altro allievo o docente...",
                         emptyLabel: "Nessun risultato",
-                        onSelect: it => it.tipo==="docente" ? toggleDocenteBrano(prog.branoId,it.rid,it.nome) : toggleAllievoBrano(prog.branoId,it.rid,it.nome),
+                        onSelect: it => it.tipo==="docente" ? toggleDocenteBrano(prog.id,it.rid,it.nome) : toggleAllievoBrano(prog.id,it.rid,it.nome),
                       })
                   );
                 })()
@@ -1630,7 +1637,8 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     const prog = evento.programma || [];
     return prog.map(p => ({
       brano: p.branoTitle || p.title || '',
-      performer: [...(p.allievi||[]).map(a => a.studentName), ...(p.docenti||[]).map(d => d.docenteName)].filter(Boolean).join(', ') // [FM-PROGRAMMA-AUTO]
+      performer: [...(p.allievi||[]).map(a => a.studentName), ...(p.docenti||[]).map(d => d.docenteName)].filter(Boolean).join(', '), // [FM-PROGRAMMA-AUTO]
+      ...(p.id ? { vid: p.id } : {})
     })).filter(x => x.brano);
   }, [evento.programma]);
 
@@ -1645,8 +1653,8 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
   const autoItems = fromProgramma.length > 0 ? fromProgramma : fromPartecipanti;
 
   const [items, setItems] = React.useState(() => {
-    if (evento.scaletta && evento.scaletta.length > 0) return evento.scaletta;
-    return autoItems;
+    if (evento.scaletta && evento.scaletta.length > 0) return fmScalConVid(evento.scaletta);
+    return fmScalConVid(autoItems);
   });
 
   const [showAdd, setShowAdd] = React.useState(false);
@@ -1671,9 +1679,9 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
   // Ricarica se cambia evento
   React.useEffect(() => {
     if (evento.scaletta && evento.scaletta.length > 0) {
-      setItems(evento.scaletta);
+      setItems(fmScalConVid(evento.scaletta));
     } else {
-      setItems(autoItems);
+      setItems(fmScalConVid(autoItems));
     }
   }, [evento.id, JSON.stringify(evento.scaletta||[])]); // [FM-SCALETTA-SYNC] si riallinea se la scaletta cambia dall'esterno
 
@@ -1701,7 +1709,7 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
 
   const addItem = () => {
     if (!addText.trim()) return;
-    const newItems = [...items, { brano: addText.trim(), performer: addPerf.trim(), note: addNote.trim() }];
+    const newItems = [...items, { brano: addText.trim(), performer: addPerf.trim(), note: addNote.trim(), vid: uid() }];
     save(newItems);
     setAddText(''); setAddPerf(''); setAddNote(''); setShowAdd(false);
   };
@@ -1734,13 +1742,16 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
       alert('Nessun brano trovato nel Programma o nei Partecipanti.\nAssegna prima gli allievi ai brani nella tab "Programma" dell\'evento.');
       return;
     }
-    const nomiGiaPresenti = new Set(items.map(i => (i.brano||'').toLowerCase().trim()));
-    const nuoviDaAggiungere = autoItems.filter(a => !nomiGiaPresenti.has((a.brano||'').toLowerCase().trim()));
+    // [FM-BRANI-RIPETUTI] confronto per singola esecuzione, non solo per titolo
+    const autos = fmScalConVid(autoItems);
+    const abbinate = new Set(fmAbbinaScaletta(items, autos.map(a => ({ id:a.vid, branoTitle:a.brano,
+      allievi: fmSplitPerformer(a.performer).map(n => ({ studentName:n })) }))).filter(Boolean).map(p => p.id));
+    const nuoviDaAggiungere = autos.filter(a => !abbinate.has(a.vid));
     if (nuoviDaAggiungere.length === 0) {
       alert('Tutti i brani del programma sono già presenti in scaletta.');
       return;
     }
-    save([...items, ...nuoviDaAggiungere]);
+    save(fmScalConVid([...items, ...nuoviDaAggiungere]));
   };
 
   const handlePrint = () => {
@@ -1875,7 +1886,7 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     items.length > 0 && React.createElement('div', {style:{display:'grid',gridTemplateColumns:'repeat(auto-fill, minmax(420px, 1fr))',gap:8,alignItems:'start'}},
       items.map(function(item, idx) {
         var _isOver = dragIdx !== null && overIdx === idx && dragIdx !== idx;
-        return React.createElement('div', {key:String(idx)+item.brano,
+        return React.createElement('div', {key:item.vid || (String(idx)+item.brano),
           draggable: !readOnly && editingNoteIdx !== idx,
           onDragStart: function(e){
             setDragIdx(idx);
@@ -2043,21 +2054,59 @@ const fmNomiVoceProgramma = p => [
   ...((p&&p.allievi)||[]).map(a=>a&&a.studentName),
   ...((p&&p.docenti)||[]).map(d=>d&&d.docenteName),
 ].filter(Boolean);
+// [FM-BRANI-RIPETUTI] Lo stesso brano può comparire più volte (esecutori diversi): ogni voce di scaletta ha un
+// id stabile "vid" (per le voci nate dal programma coincide con l'id della voce di programma).
+const fmScalConVid = items => {
+  const lista = Array.isArray(items) ? items : [];
+  const usati = new Set(lista.map(it => it && it.vid).filter(Boolean));
+  const visti = new Set();
+  return lista.map(it => {
+    if (!it) return it;
+    if (it.vid && !visti.has(it.vid)) { visti.add(it.vid); return it; }
+    const base = fmScalNorm(it.brano);
+    let n = 1; while (usati.has(base+'#'+n)) n++;
+    usati.add(base+'#'+n); visti.add(base+'#'+n);
+    return { ...it, vid: base+'#'+n };
+  });
+};
+// Abbina ogni voce di scaletta alla "sua" voce di programma: 1) stesso id, 2) stesso titolo con più esecutori
+// in comune. Ritorna un array allineato alla scaletta (null = voce senza corrispondente).
+const fmAbbinaScaletta = (scaletta, prog) => {
+  const sc = scaletta || [], pr = prog || [];
+  const out = sc.map(() => null), usate = new Set();
+  const titolo = p => fmScalNorm(p && (p.branoTitle||p.title));
+  sc.forEach((it, i) => {
+    const j = pr.findIndex((p, x) => !usate.has(x) && it && it.vid && p && p.id === it.vid);
+    if (j >= 0) { out[i] = pr[j]; usate.add(j); }
+  });
+  const coppie = [];
+  sc.forEach((it, i) => {
+    if (!it || out[i]) return;
+    const nomi = new Set(fmSplitPerformer(it.performer).map(fmScalNorm));
+    pr.forEach((p, j) => {
+      if (usate.has(j) || titolo(p) !== fmScalNorm(it.brano)) return;
+      coppie.push({ i, j, comuni: fmNomiVoceProgramma(p).filter(n => nomi.has(fmScalNorm(n))).length });
+    });
+  });
+  coppie.sort((x, y) => y.comuni - x.comuni || x.i - y.i || x.j - y.j);
+  coppie.forEach(c => { if (!out[c.i] && !usate.has(c.j)) { out[c.i] = pr[c.j]; usate.add(c.j); } });
+  return out;
+};
 const fmRiallineaScaletta = (scaletta, vecchioProg, nuovoProg) => {
   const sc = Array.isArray(scaletta) ? scaletta : [];
   if (sc.length === 0) return sc;
-  const perTitolo = prog => {
-    const m = new Map();
-    (prog||[]).forEach(p => { const k = fmScalNorm(p && (p.branoTitle||p.title)); if (k && !m.has(k)) m.set(k,p); });
-    return m;
-  };
-  const vecchi = perTitolo(vecchioProg), nuovi = perTitolo(nuovoProg);
-  return sc.map(it => {
+  const vecchi = fmAbbinaScaletta(sc, vecchioProg);
+  const idVecchi = new Set((vecchioProg||[]).map(p => p && p.id).filter(Boolean));
+  const nuoviById = new Map((nuovoProg||[]).filter(p => p && p.id).map(p => [p.id, p]));
+  // voci di programma appena aggiunte: abbinabili solo alle voci di scaletta che non avevano un corrispondente
+  const aggiunte = (nuovoProg||[]).filter(p => p && !idVecchi.has(p.id));
+  const liberi = sc.map((it, i) => vecchi[i] ? null : it);
+  const perAggiunte = fmAbbinaScaletta(liberi, aggiunte);
+  return sc.map((it, i) => {
     if (!it) return it;
-    const k = fmScalNorm(it.brano);
-    const nP = nuovi.get(k);
+    const oP = vecchi[i];
+    const nP = oP ? nuoviById.get(oP.id) : perAggiunte[i];
     if (!nP) return it;                       // voce manuale o brano non in programma: invariata
-    const oP = vecchi.get(k);
     const vecchiNomi = new Set(fmNomiVoceProgramma(oP).map(fmScalNorm));
     const nuoviNomi  = fmNomiVoceProgramma(nP);
     const nuoviSet   = new Set(nuoviNomi.map(fmScalNorm));
@@ -2125,19 +2174,25 @@ const fmSyncLezioneBraniConcerti = async (lesson) => {
       };
       const _titoliRow = new Set(titoliNorm);
       prog.forEach(p => { if (p && ids.includes(String(p.branoId)) && !_vOk(p)) { const t = fmScalNorm(p.branoTitle||p.title); if (t && !prog.some(q => q && q!==p && fmScalNorm(q.branoTitle||q.title)===t && ids.includes(String(q.branoId)) && _vOk(q))) _titoliRow.delete(t); } });
-      const nuovoProg = prog.map(p => {
-        if (!p || !ids.includes(String(p.branoId))) return p;
-        if (!_vOk(p)) return p;
-        const al = [...(p.allievi||[])];
-        studs.forEach(s => { if (!al.some(a => a && String(a.studentId)===String(s.id))) al.push({ studentId: s.id, studentName: s.name }); });
-        if (al.length === (p.allievi||[]).length) return p;
-        cambiato = true;
-        return { ...p, allievi: al };
+      // [FM-BRANI-RIPETUTI] stesso brano più volte nel programma: l'allievo resta nella sua esecuzione; se non è in
+      // nessuna entra in una senza allievi (o nell'unica presente), altrimenti il programma non viene toccato
+      const nuovoProg = prog.slice();
+      new Set(prog.filter(p => p && ids.includes(String(p.branoId)) && _vOk(p)).map(p => String(p.branoId))).forEach(bid => {
+        const idx = prog.map((p, i) => (p && String(p.branoId)===bid && _vOk(p)) ? i : -1).filter(i => i >= 0);
+        studs.forEach(s => {
+          if (idx.some(i => (nuovoProg[i].allievi||[]).some(a => a && String(a.studentId)===String(s.id)))) return;
+          const dove = idx.length === 1 ? idx[0] : idx.find(i => !(prog[i].allievi||[]).length);
+          if (dove == null) return;
+          nuovoProg[dove] = { ...nuovoProg[dove], allievi: [...(nuovoProg[dove].allievi||[]), { studentId: s.id, studentName: s.name }] };
+          cambiato = true;
+        });
       });
       let nuovaScal = fmRiallineaScaletta(scal, prog, nuovoProg);
       // voci di scaletta senza corrispondente nel programma (testo libero) con lo stesso titolo del brano
+      const _quante = {}; nuovaScal.forEach(it => { if (it) { const t = fmScalNorm(it.brano); _quante[t] = (_quante[t]||0) + 1; } });
       nuovaScal = nuovaScal.map(it => {
         if (!it || !_titoliRow.has(fmScalNorm(it.brano))) return it;
+        if (_quante[fmScalNorm(it.brano)] > 1) return it;   // [FM-BRANI-RIPETUTI] allineate solo tramite programma
         const nomi = fmSplitPerformer(it.performer);
         const mancanti = studs.map(s => s.name).filter(n => !nomi.some(x => fmScalNorm(x)===fmScalNorm(n)));
         if (mancanti.length === 0) return it;
@@ -2315,10 +2370,42 @@ const fmPPersona = (nome, students, docenti, courses) => {
   if (doc) return { tipo:'docente', id:doc.id, nome:doc.nome||doc.name, strumenti:fmPStrumenti(nome, students, docenti, courses) };
   return { tipo:'altro', id:null, nome:String(nome||'').trim(), strumenti:[] };
 };
+// [FM-BRANI-RIPETUTI] prova.brani = titoli scelti; prova.voci (allineato) = id della singola esecuzione in scaletta.
+// Le prove salvate prima non hanno "voci": il titolo vale per tutte le esecuzioni di quel brano.
+const fmProvaScelte = prova => ((prova&&prova.brani)||[]).map((t, i) => ({ t, v: ((prova&&prova.voci)||[])[i] || null }));
+const fmProvaStesseVoci = (scaletta, titolo) => (scaletta||[]).filter(x => x && fmScalNorm(x.brano) === fmScalNorm(titolo));
+const fmProvaCorrisponde = (s, it, scaletta) => fmScalNorm(s.t) === fmScalNorm(it.brano)
+  && (!s.v || s.v === it.vid || fmProvaStesseVoci(scaletta, it.brano).length === 1);
+const fmProvaInclude = (prova, it, scaletta) => fmProvaScelte(prova).some(s => fmProvaCorrisponde(s, it, scaletta));
+const fmProvaDaScelte = scelte => ({ brani: scelte.map(s => s.t), voci: scelte.map(s => s.v) });
+const fmProvaAggiungiTogli = (prova, it, scaletta) => {
+  const scelte = fmProvaScelte(prova);
+  if (!fmProvaInclude(prova, it, scaletta)) return fmProvaDaScelte([...scelte, { t: it.brano, v: it.vid || null }]);
+  return fmProvaDaScelte(scelte.flatMap(s => {
+    if (!fmProvaCorrisponde(s, it, scaletta)) return [s];
+    // scelta "per titolo" (vecchia): togliendo un'esecuzione restano le altre
+    return s.v ? [] : fmProvaStesseVoci(scaletta, s.t).filter(x => x.vid !== it.vid).map(x => ({ t: x.brano, v: x.vid || null }));
+  }));
+};
+// Un brano non si ripete tra prove dello STESSO giorno; in giorni diversi si può riscegliere
+const fmProvaAltraStessoGiorno = (prove, prova, it, scaletta) => !prova.data ? null
+  : (prove||[]).find(o => o.id !== prova.id && o.data === prova.data && fmProvaInclude(o, it, scaletta)) || null;
+// Con brani ripetuti in scaletta il titolo è seguito dagli esecutori, per distinguerli
+const fmProvaEtichettaVoce = (it, scaletta) => fmProvaStesseVoci(scaletta, it.brano).length > 1
+  ? it.brano + ' — ' + (it.performer || 'esecuzione ' + (fmProvaStesseVoci(scaletta, it.brano).findIndex(x => x.vid === it.vid) + 1))
+  : it.brano;
+const fmProvaEtichetteBrani = (prova, scaletta) => {
+  const out = [];
+  fmProvaScelte(prova).forEach(s => {
+    const voci = (scaletta||[]).filter(it => it && fmProvaCorrisponde(s, it, scaletta));
+    (voci.length ? voci.map(it => fmProvaEtichettaVoce(it, scaletta)) : [s.t]).forEach(e => { if (!out.includes(e)) out.push(e); });
+  });
+  return out;
+};
+const fmProvaTitoli = prova => [...new Map(((prova&&prova.brani)||[]).map(b => [fmScalNorm(b), String(b).trim()])).values()].filter(Boolean);
 // Partecipanti e docenti (da esecutori) per i brani scelti di una prova
 const fmProvaCalcola = (prova, scaletta, students, docenti, courses) => {
-  const titoli = new Set(((prova&&prova.brani)||[]).map(fmScalNorm));
-  const items = (scaletta||[]).filter(it => it && titoli.has(fmScalNorm(it.brano)));
+  const items = (scaletta||[]).filter(it => it && fmProvaInclude(prova, it, scaletta));
   const part = new Map(), docAuto = new Map();
   items.forEach(it => fmSplitPerformer(it.performer).forEach(n => {
     const k = fmPNorm(n); if (!k) return;
@@ -2375,7 +2462,7 @@ const fmProvaALezione = (prova, evento, ctx) => {
     teacher: (teacherObj && (teacherObj.nome||teacherObj.name)) || '', teacherId: principale,
     room: prova.sala || (existing && existing.room) || rooms[0] || '',
     topic: 'Prova — ' + (evento.titolo||'concerto'),
-    notes: 'Brani: ' + (prova.brani||[]).join(', '),
+    notes: 'Brani: ' + fmProvaEtichetteBrani(prova, scaletta).join(', '),
     exercises: (existing && existing.exercises) || '',
     recurrence: 'Nessuna',
     attendance: (existing && existing.attendance) || '',
@@ -2386,7 +2473,7 @@ const fmProvaALezione = (prova, evento, ctx) => {
     repertorioIds: (existing && existing.repertorioIds) || [],
     durata: Number(prova.durata) || 60,
     gruppoId: (existing && existing.gruppoId) || null, gruppoNome: (existing && existing.gruppoNome) || null,
-    etichetta: (prova.brani||[]).map(b => String(b).trim()).filter(Boolean).join(' | '),   // brani da provare, es. "Brano A | Brano B"
+    etichetta: fmProvaTitoli(prova).join(' | '),   // brani da provare, es. "Brano A | Brano B"
     docentiConvocati: calc.docentiConv.map(d => d.id).filter(id => id !== principale),
     provaConcertoId: evento.id,   // [FM-PROVE-COMPENSO] pagata a tutti i docenti coinvolti come "PROVE CONCERTO"
   };
@@ -2421,9 +2508,9 @@ const ProveTab = ({ evento, students, docenti, courses, lessons, setLessons, onU
   const [aperte, setAperte] = React.useState({});   // dettagli aperti per prova (id → true)
   const [chiusi,  setChiusi]  = React.useState({});   // giorni compressi (data → true)
   const [dir,     setDir]     = React.useState(null); // ordinamento scelto con il pulsante: null | 'asc' | 'desc'
-  const scaletta = (evento.scaletta && evento.scaletta.length > 0) ? evento.scaletta
-    : (evento.programma||[]).map(p => ({ brano: p.branoTitle||p.title||'', performer: fmNomiVoceProgramma(p).join(', ') })).filter(x => x.brano);
-  const braniScaletta = scaletta.map(s => s.brano).filter(Boolean);
+  const scaletta = fmScalConVid((evento.scaletta && evento.scaletta.length > 0) ? evento.scaletta
+    : (evento.programma||[]).map(p => ({ brano: p.branoTitle||p.title||'', performer: fmNomiVoceProgramma(p).join(', '), ...(p.id ? { vid:p.id } : {}) })).filter(x => x.brano));
+  const braniScaletta = scaletta.filter(s => s && s.brano);
   const collettivi = (courses||[]).filter(c => (c.type||c.tipo) === 'collettivo');
   const sale = (typeof ROOMS === 'function') ? ROOMS() : [];
   const calc = p => fmProvaCalcola(p, scaletta, students, docenti, courses);
@@ -2442,10 +2529,13 @@ const ProveTab = ({ evento, students, docenti, courses, lessons, setLessons, onU
     if (p && p.lessonId && !confirm('Questa prova ha una lezione collegata in calendario.\nElimino solo la prova (la lezione resta nel calendario)?')) return;
     salva(prove.filter(x => x.id !== id));
   };
-  const toggleBrano = (p, titolo) => {
-    const k = fmScalNorm(titolo);
-    const has = (p.brani||[]).some(b => fmScalNorm(b) === k);
-    upd(p.id, { brani: has ? (p.brani||[]).filter(b => fmScalNorm(b) !== k) : [...(p.brani||[]), titolo] });
+  const toggleBrano = (p, it) => upd(p.id, fmProvaAggiungiTogli(p, it, scaletta));
+  // Cambiando giorno, i brani già in un'altra prova di quel giorno vengono tolti da questa
+  const cambiaGiorno = (p, data) => {
+    const doppi = braniScaletta.filter(it => fmProvaInclude(p, it, scaletta) && fmProvaAltraStessoGiorno(prove, { ...p, data }, it, scaletta));
+    const nuova = doppi.reduce((acc, it) => ({ ...acc, ...fmProvaAggiungiTogli(acc, it, scaletta) }), { ...p, data });
+    if (doppi.length) alert('Tolti da questa prova perché già presenti in un\'altra prova dello stesso giorno:\n\n' + doppi.map(it => fmProvaEtichettaVoce(it, scaletta)).join('\n'));
+    upd(p.id, nuova);
   };
   const fmtGiorno = d => d ? new Date(d+'T00:00:00').toLocaleDateString('it-IT',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'}) : '—';
 
@@ -2486,7 +2576,7 @@ const ProveTab = ({ evento, students, docenti, courses, lessons, setLessons, onU
       const cellaGiorno = giaStampati.has(k) ? '' : '<td class="g" rowspan="' + perGiorno[k] + '">' + fmPEsc(fmtGiorno(p.data)) + '</td>';
       giaStampati.add(k);
       return '<tr>' + cellaGiorno + '<td>' + fmPEsc(p.ora||'') + '</td><td class="c">' + fmPEsc(p.durata||'') + '</td>'
-        + '<td>' + (p.brani||[]).map(b => fmPEsc(b)).join('<br>') + '</td>'
+        + '<td>' + fmProvaEtichetteBrani(p, scaletta).map(b => fmPEsc(b)).join('<br>') + '</td>'
         + '<td>' + c.partecipanti.map(x => fmPEsc(fmProvaEtichettaPart(x))).join('<br>') + '</td>'
         + '<td>' + c.docentiConv.map(d => fmPEsc(d.nome)).join('<br>') + '</td></tr>';
     }).join('');
@@ -2538,7 +2628,7 @@ const ProveTab = ({ evento, students, docenti, courses, lessons, setLessons, onU
       h('td', { style:td }, h('input', { type:'number', min:5, step:5, value:p.durata||'', onChange:e => upd(p.id, { durata:e.target.value === '' ? '' : Number(e.target.value) }), style:Object.assign({}, inp, { width:64 }) })),
       h('td', { style:Object.assign({}, td, { minWidth:160 }) },
         (p.brani||[]).length === 0 ? h('span', { style:{ fontSize:11, color:C.textDim } }, 'nessun brano')
-        : h('div', { style:{ display:'flex', flexWrap:'wrap', gap:4 } }, (p.brani||[]).map((b,i) => h('span', { key:i, style:{ padding:'2px 8px', borderRadius:12, fontSize:11, border:'1px solid '+C.goldDim, background:C.goldBg, color:C.gold } }, b)))),
+        : h('div', { style:{ display:'flex', flexWrap:'wrap', gap:4 } }, fmProvaEtichetteBrani(p, scaletta).map((b,i) => h('span', { key:i, style:{ padding:'2px 8px', borderRadius:12, fontSize:11, border:'1px solid '+C.goldDim, background:C.goldBg, color:C.gold } }, b)))),
       h('td', { style:td }, riassunto(nomiPart, 2)),
       h('td', { style:td }, riassunto(nomiDoc, 2)),
       h('td', { style:Object.assign({}, td, { whiteSpace:'nowrap', textAlign:'right' }) },
@@ -2549,16 +2639,17 @@ const ProveTab = ({ evento, students, docenti, courses, lessons, setLessons, onU
     if (aperta) out.push(h('tr', { key:p.id + '-d' }, h('td', { colSpan:6, style:Object.assign({}, td, { background:C.bg, padding:'12px 14px' }) },
       h('div', { style:{ display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(230px, 1fr))', gap:'14px 20px' } },
         h('div', null, h('span', { style:lblS }, 'Giorno'),
-          h('input', { type:'date', value:p.data||'', onChange:e => upd(p.id, { data:e.target.value }), style:inp }),
+          h('input', { type:'date', value:p.data||'', onChange:e => cambiaGiorno(p, e.target.value), style:inp }),
           p.data && h('div', { style:{ fontSize:10, color:C.textMuted, marginTop:3 } }, maiusc(fmtGiorno(p.data)))),
         h('div', { style:{ gridColumn:'1 / -1' } }, h('span', { style:lblS }, 'Brani da provare (dalla scaletta)'),
-          h('div', { style:{ display:'flex', flexWrap:'wrap', gap:4 } }, braniScaletta.map((b,i) => {
-            const on = (p.brani||[]).some(x => fmScalNorm(x) === fmScalNorm(b));
-            // un brano già scelto in un'altra prova non si può selezionare di nuovo (resta visibile, non cliccabile)
-            const altra = !on ? prove.find(o => o.id !== p.id && (o.brani||[]).some(x => fmScalNorm(x) === fmScalNorm(b))) : null;
-            if (altra) return h('span', { key:i, title:'Già in prova il ' + (altra.data ? new Date(altra.data+'T00:00:00').toLocaleDateString('it-IT') : 'giorno da definire'),
+          h('div', { style:{ display:'flex', flexWrap:'wrap', gap:4 } }, braniScaletta.map((it,i) => {
+            const b = fmProvaEtichettaVoce(it, scaletta);
+            const on = fmProvaInclude(p, it, scaletta);
+            // [FM-BRANI-RIPETUTI] non selezionabile solo se già in un'altra prova dello STESSO giorno
+            const altra = !on ? fmProvaAltraStessoGiorno(prove, p, it, scaletta) : null;
+            if (altra) return h('span', { key:i, title:'Già in prova lo stesso giorno' + (altra.ora ? ' alle ' + altra.ora : ''),
               style:{ padding:'3px 9px', borderRadius:14, fontSize:11, border:'1px dashed '+C.border, background:C.bg, color:C.textDim, textDecoration:'line-through', cursor:'not-allowed', opacity:.6 } }, b);
-            return h('button', { key:i, type:'button', onClick:() => toggleBrano(p, b),
+            return h('button', { key:i, type:'button', onClick:() => toggleBrano(p, it),
               style:{ padding:'3px 9px', borderRadius:14, fontSize:11, cursor:'pointer', border:'1px solid '+(on?C.gold:C.border), background:on?C.goldBg:C.surface, color:on?C.gold:C.textMuted, fontWeight:on?600:400 } }, (on?'✓ ':'') + b);
           }))),
         h('div', null, h('span', { style:lblS }, 'Partecipanti (' + nomiPart.length + ')'),
