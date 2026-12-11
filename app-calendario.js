@@ -16758,7 +16758,7 @@ const EntrataForm = ({ students, initial, onSave, onClose, categorie:_catEntrFor
 // ─── PREVENTIVI ──────────────────────────────────────────────────────────────
 // [FM-PREVENTIVI] Tabella Supabase `preventivi` letta/scritta direttamente (fuori dal sync generico),
 // come le convenzioni. La lettura avviene solo all'apertura della scheda.
-// "importo" è l'importo della RIGA: la quantità è descrittiva e non moltiplica.
+// "importo" è l'importo UNITARIO: totale riga = qta × importo.
 const fmPrevImporto = (v) => {
   if (typeof v === 'number') return v;
   let s = String(v == null ? '' : v).replace(/[€\s]/g, '');
@@ -16767,10 +16767,11 @@ const fmPrevImporto = (v) => {
   else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ''); // 1.200
   return Number(s);
 };
-const fmPrevTotale = (righe) => (righe || []).reduce((t, r) => {
-  const n = fmPrevImporto(r && r.importo);
-  return t + (Number.isFinite(n) ? Math.round(n * 100) : 0);
-}, 0) / 100;
+const fmPrevRiga = (r) => {
+  const n = fmPrevImporto(r && r.importo), q = fmPrevImporto(r && r.qta);
+  return Number.isFinite(n) && Number.isFinite(q) ? Math.round(n * q * 100) / 100 : 0;
+};
+const fmPrevTotale = (righe) => (righe || []).reduce((t, r) => t + Math.round(fmPrevRiga(r) * 100), 0) / 100;
 const fmPrevEuro = (n) => `€ ${(Number(n) || 0).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fmPrevData = (s) => s ? new Date(s + "T00:00:00").toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
 
@@ -16780,11 +16781,11 @@ const fmPrevHtml = (p, config) => {
   const stile = { ...RICEVUTA_STYLE_DEFAULT, ...(cfg.ricevutaStyle || {}) };
   const ac = stile.accentColor;
   const esc = (t) => String(t == null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  const iban = String(cfg.iban || "").trim();
   const righeHtml = (p.righe || []).map(r => `<tr>
       <td class="desc">${esc(r.descrizione)}</td>
       <td class="qta">${esc(r.qta)}</td>
       <td class="imp">${String(r.importo == null ? "" : r.importo).trim() === "" ? "" : fmPrevEuro(fmPrevImporto(r.importo))}</td>
+      <td class="imp tot">${fmPrevEuro(fmPrevRiga(r))}</td>
     </tr>`).join("");
   const firmaImg = stile.firmaPresidenteUrl
     ? `<img src="${esc(stile.firmaPresidenteUrl)}" style="height:42px;max-width:160px;object-fit:contain;display:block;margin:0 auto 4px;" alt="firma">`
@@ -16813,14 +16814,14 @@ const fmPrevHtml = (p, config) => {
     tr { page-break-inside:avoid; }
     .desc { white-space:pre-wrap; padding-right:12px; }
     .qta { text-align:center; width:60px; }
-    .imp { text-align:right; width:120px; font-weight:600; white-space:nowrap; }
+    .imp { text-align:right; width:105px; font-weight:600; white-space:nowrap; }
     .importo-box { text-align:center; margin:24px 0; padding:20px; border:2px solid ${ac}; border-radius:8px; background:${ac}12; page-break-inside:avoid; }
     .importo-val { font-family:'${stile.fontTitle}',Georgia,serif; font-size:44px; font-weight:700; color:${ac}; line-height:1; }
     .importo-lbl { font-size:11px; color:#888; letter-spacing:.12em; text-transform:uppercase; margin-top:4px; }
+    .oggetto { font-size:13px; font-weight:700; margin-bottom:18px; }
+    .apertura { font-size:13px; margin-bottom:16px; }
+    .chiusura { font-size:13px; margin-top:28px; line-height:1.7; page-break-inside:avoid; }
     .note { font-size:12px; color:#444; white-space:pre-wrap; line-height:1.6; margin-bottom:16px; }
-    .iban-box { font-size:12px; color:#444; text-align:center; margin:-8px 0 16px; line-height:1.6; }
-    .iban-val { font-family:'Courier New',monospace; font-size:15px; font-weight:700; letter-spacing:.06em; color:#1a1a2e; }
-    .iban-int { font-size:11px; color:#888; }
     .firma-wrap { display:flex; justify-content:flex-end; margin-top:44px; page-break-inside:avoid; }
     .firma-box  { text-align:center; width:200px; }
     .firma-line { border-top:1px solid #333; margin-bottom:6px; }
@@ -16838,14 +16839,16 @@ const fmPrevHtml = (p, config) => {
       <div class="num-date">del ${fmPrevData(p.data)}</div>
     </div>
   </div>
+  <div class="oggetto">OGGETTO: Preventivo FM Musica &amp; Spettacolo APS del ${fmPrevData(yyyymmdd(new Date()))}.</div>
   <div class="ente-box">
     <div class="ente-lbl">Spett.le</div>
     <div class="ente-nome">${esc(p.intestatario)}</div>
     ${p.indirizzo ? `<div class="ente-det">${esc(p.indirizzo)}</div>` : ""}
     ${p.codiceFiscale ? `<div class="ente-det">c.f. / p.iva ${esc(p.codiceFiscale)}</div>` : ""}
   </div>
+  <div class="apertura">Spettabile ${esc(p.intestatario)}, di seguito il preventivo richiesto:</div>
   <table>
-    <thead><tr><th>Descrizione</th><th class="qta">Q.tà</th><th class="imp">Importo</th></tr></thead>
+    <thead><tr><th>Descrizione</th><th class="qta">Q.tà</th><th class="imp">Importo unitario</th><th class="imp">Totale</th></tr></thead>
     <tbody>${righeHtml}</tbody>
   </table>
   <div class="importo-box">
@@ -16853,8 +16856,7 @@ const fmPrevHtml = (p, config) => {
     <div class="importo-lbl">Totale preventivo</div>
   </div>
   ${p.note ? `<div class="note">${esc(p.note)}</div>` : ""}
-  ${iban ? `<div class="iban-box">Il versamento può essere effettuato sul c/c di ${esc(cfg.nomeScuola || "")} al seguente IBAN:
-    <div class="iban-val">${esc(iban)}</div>${cfg.intestatarioConto ? `<div class="iban-int">intestato a ${esc(cfg.intestatarioConto)}</div>` : ""}</div>` : ""}
+  <div class="chiusura">In attesa di un Vostro riscontro, porgiamo cordiali saluti.<br>Brindisi, li ${fmPrevData(p.data)}</div>
   ${stile.showFirme !== false ? `<div class="firma-wrap"><div class="firma-box">${firmaImg}<div class="firma-lbl">${esc(stile.labelCassiere || "Il cassiere / responsabile")}</div></div></div>` : ""}
   <script>window.onload=function(){window.print();}<\/script>
   </body></html>`;
@@ -16903,7 +16905,8 @@ const PreventivoForm = ({ initial, onSave, onClose }) => {
     const piene = f.righe.filter(r => r.descrizione.trim() || String(r.importo).trim());
     if (!piene.length) return setErr("Inserisci almeno una riga");
     if (piene.some(r => !r.descrizione.trim())) return setErr("Ogni riga deve avere una descrizione");
-    if (piene.some(r => !Number.isFinite(fmPrevImporto(r.importo)))) return setErr("Ogni riga deve avere un importo valido (anche 0)");
+    if (piene.some(r => !Number.isFinite(fmPrevImporto(r.qta)))) return setErr("Ogni riga deve avere una quantità numerica");
+    if (piene.some(r => !Number.isFinite(fmPrevImporto(r.importo)))) return setErr("Ogni riga deve avere un importo unitario valido (anche 0)");
     setBusy(true); setErr("");
     const errore = await onSave({
       data: f.data,
@@ -16911,7 +16914,7 @@ const PreventivoForm = ({ initial, onSave, onClose }) => {
       indirizzo: f.indirizzo.trim(),
       codiceFiscale: f.codiceFiscale.trim(),
       note: f.note.trim(),
-      righe: piene.map(r => ({ descrizione: r.descrizione.trim(), qta: String(r.qta).trim(), importo: fmPrevImporto(r.importo) })),
+      righe: piene.map(r => ({ descrizione: r.descrizione.trim(), qta: fmPrevImporto(r.qta), importo: fmPrevImporto(r.importo) })),
     });
     if (errore) { setErr(errore); setBusy(false); }
   };
@@ -16930,14 +16933,14 @@ const PreventivoForm = ({ initial, onSave, onClose }) => {
     , React.createElement(Input, { label: "Intestatario (nome o ragione sociale) *", value: f.intestatario, onChange: e => set("intestatario", e.target.value) })
     , React.createElement(Input, { label: "Indirizzo", value: f.indirizzo, onChange: e => set("indirizzo", e.target.value) })
     , React.createElement(Input, { label: "Codice fiscale / P. IVA", value: f.codiceFiscale, onChange: e => set("codiceFiscale", e.target.value) })
-    , React.createElement('div', { style: { fontSize: 12, color: C.textMuted, letterSpacing: "0.06em", textTransform: "uppercase" } }, "Righe: descrizione, quantità, importo")
+    , React.createElement('div', { style: { fontSize: 12, color: C.textMuted, letterSpacing: "0.06em", textTransform: "uppercase" } }, "Righe: descrizione, quantità, importo unitario (totale = q.tà × importo)")
     , f.righe.map(r => React.createElement('div', { key: r.k, style: { display: "grid", gap: 8, alignItems: "start",
           gridTemplateColumns: isMobile ? "70px 1fr 32px" : "1fr 70px 120px 32px" } }
         , React.createElement('textarea', { rows: 2, placeholder: "Descrizione", value: r.descrizione,
             onChange: e => setRiga(r.k, "descrizione", e.target.value),
             style: { ...campo, resize: "vertical", gridColumn: isMobile ? "1 / -1" : "auto" } })
         , React.createElement('input', { placeholder: "Q.tà", inputMode: "decimal", value: r.qta, onChange: e => setRiga(r.k, "qta", e.target.value), style: campo })
-        , React.createElement('input', { placeholder: "Importo €", inputMode: "decimal", value: r.importo, onChange: e => setRiga(r.k, "importo", e.target.value), style: campo })
+        , React.createElement('input', { placeholder: "Importo unit. €", inputMode: "decimal", value: r.importo, onChange: e => setRiga(r.k, "importo", e.target.value), style: campo })
         , React.createElement('button', { type: "button", title: "Rimuovi riga", disabled: f.righe.length === 1,
             onClick: () => setF(p => ({ ...p, righe: p.righe.filter(x => x.k !== r.k) })),
             style: { background: "none", border: "none", color: C.textMuted, padding: "12px 0", cursor: f.righe.length === 1 ? "default" : "pointer", opacity: f.righe.length === 1 ? 0.3 : 1 } }
@@ -17028,7 +17031,7 @@ const PreventiviTab = ({ config }) => {
     , errore && React.createElement('div', { style: { fontSize: 13, color: C.red, background: C.redBg, border: `1px solid ${C.redBorder}`, borderRadius: 8, padding: "10px 14px" } }, errore)
     , React.createElement('div', { style: { background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, overflowX: "auto", WebkitOverflowScrolling: "touch" } }
       , React.createElement('div', { style: { ...griglia, borderBottom: `1px solid ${C.border}`, background: C.bg } }
-        , th("Data"), th("Dati intestatario"), th("Descrizione"), th("Q.tà"), th("Importo"), th(""))
+        , th("Data"), th("Dati intestatario"), th("Descrizione"), th("Q.tà"), th("Totale"), th(""))
       , visibili.length === 0
         ? React.createElement('div', { style: { padding: "40px 0", textAlign: "center", color: C.textDim, fontSize: 13 } }, loading ? "Caricamento…" : "Nessun preventivo")
         : visibili.map(p => React.createElement('div', { key: p.id, style: { ...griglia, alignItems: "start", borderBottom: `1px solid ${C.border}20` } }
