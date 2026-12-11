@@ -16822,7 +16822,7 @@ const fmPrevHtml = (p, config) => {
     .apertura { font-size:13px; margin-bottom:16px; }
     .chiusura { font-size:13px; margin-top:28px; line-height:1.7; page-break-inside:avoid; }
     .note { font-size:12px; color:#444; white-space:pre-wrap; line-height:1.6; margin-bottom:16px; }
-    .firma-wrap { display:flex; justify-content:flex-end; margin-top:44px; page-break-inside:avoid; }
+    .firma-wrap { display:flex; justify-content:flex-start; margin-top:20px; page-break-inside:avoid; }
     .firma-box  { text-align:center; width:200px; }
     .firma-line { border-top:1px solid #333; margin-bottom:6px; }
     .firma-lbl  { font-size:10px; color:#888; text-transform:uppercase; letter-spacing:.08em; }
@@ -16841,7 +16841,7 @@ const fmPrevHtml = (p, config) => {
   </div>
   <div class="oggetto">OGGETTO: Preventivo FM Musica &amp; Spettacolo APS del ${fmPrevData(yyyymmdd(new Date()))}.</div>
   <div class="ente-box">
-    <div class="ente-lbl">Spett.le</div>
+    <div class="ente-lbl">Ente</div>
     <div class="ente-nome">${esc(p.intestatario)}</div>
     ${p.indirizzo ? `<div class="ente-det">${esc(p.indirizzo)}</div>` : ""}
     ${p.codiceFiscale ? `<div class="ente-det">c.f. / p.iva ${esc(p.codiceFiscale)}</div>` : ""}
@@ -16857,7 +16857,7 @@ const fmPrevHtml = (p, config) => {
   </div>
   ${p.note ? `<div class="note">${esc(p.note)}</div>` : ""}
   <div class="chiusura">In attesa di un Vostro riscontro, porgiamo cordiali saluti.<br>Brindisi, li ${fmPrevData(p.data)}</div>
-  ${stile.showFirme !== false ? `<div class="firma-wrap"><div class="firma-box">${firmaImg}<div class="firma-lbl">${esc(stile.labelCassiere || "Il cassiere / responsabile")}</div></div></div>` : ""}
+  ${stile.showFirme !== false ? `<div class="firma-wrap"><div class="firma-box">${firmaImg}<div class="firma-lbl">${"Il Presidente"}</div></div></div>` : ""}
   <script>window.onload=function(){window.print();}<\/script>
   </body></html>`;
 };
