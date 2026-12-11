@@ -16804,7 +16804,7 @@ const fmPrevHtml = (p, config) => {
     .num-box { text-align:right; }
     .num-val { font-family:'${stile.fontTitle}',Georgia,serif; font-size:26px; font-weight:700; color:${ac}; line-height:1; text-transform:uppercase; }
     .num-date { font-size:12px; color:#666; margin-top:6px; }
-    .ente-box { margin:-8px 0 28px auto; text-align:right; max-width:60%; }
+    .ente-box { margin:-8px 0 24px auto; text-align:right; max-width:60%; }
     .ente-lbl { font-size:10px; color:#888; letter-spacing:.1em; text-transform:uppercase; }
     .ente-nome { font-size:15px; font-weight:700; margin-top:2px; }
     .ente-det { font-size:12px; color:#444; margin-top:2px; white-space:pre-wrap; }
@@ -16839,13 +16839,13 @@ const fmPrevHtml = (p, config) => {
       <div class="num-date">del ${fmPrevData(p.data)}</div>
     </div>
   </div>
-  <div class="oggetto">OGGETTO: Preventivo FM Musica &amp; Spettacolo APS del ${fmPrevData(yyyymmdd(new Date()))}.</div>
   <div class="ente-box">
     <div class="ente-lbl">Ente</div>
     <div class="ente-nome">${esc(p.intestatario)}</div>
     ${p.indirizzo ? `<div class="ente-det">${esc(p.indirizzo)}</div>` : ""}
     ${p.codiceFiscale ? `<div class="ente-det">c.f. / p.iva ${esc(p.codiceFiscale)}</div>` : ""}
   </div>
+  <div class="oggetto">OGGETTO: Preventivo FM Musica &amp; Spettacolo APS del ${fmPrevData(yyyymmdd(new Date()))}.</div>
   <div class="apertura">Spettabile ${esc(p.intestatario)}, di seguito il preventivo richiesto:</div>
   <table>
     <thead><tr><th>Descrizione</th><th class="qta">Q.tà</th><th class="imp">Importo unitario</th><th class="imp">Totale</th></tr></thead>
