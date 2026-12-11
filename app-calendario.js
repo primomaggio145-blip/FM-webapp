@@ -16755,6 +16755,302 @@ const EntrataForm = ({ students, initial, onSave, onClose, categorie:_catEntrFor
 };
 
 // Navbar interna alla Contabilità
+// ─── PREVENTIVI ──────────────────────────────────────────────────────────────
+// [FM-PREVENTIVI] Tabella Supabase `preventivi` letta/scritta direttamente (fuori dal sync generico),
+// come le convenzioni. La lettura avviene solo all'apertura della scheda.
+// "importo" è l'importo della RIGA: la quantità è descrittiva e non moltiplica.
+const fmPrevImporto = (v) => {
+  if (typeof v === 'number') return v;
+  let s = String(v == null ? '' : v).replace(/[€\s]/g, '');
+  if (!s) return NaN;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');   // 1.200,50
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ''); // 1.200
+  return Number(s);
+};
+const fmPrevTotale = (righe) => (righe || []).reduce((t, r) => {
+  const n = fmPrevImporto(r && r.importo);
+  return t + (Number.isFinite(n) ? Math.round(n * 100) : 0);
+}, 0) / 100;
+const fmPrevEuro = (n) => `€ ${(Number(n) || 0).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const fmPrevData = (s) => s ? new Date(s + "T00:00:00").toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
+
+// HTML di stampa: stessa impaginazione della ricevuta in convenzione (RicevutaModal, app-core.js)
+const fmPrevHtml = (p, config) => {
+  const cfg = config || CONFIG_DEFAULT;
+  const stile = { ...RICEVUTA_STYLE_DEFAULT, ...(cfg.ricevutaStyle || {}) };
+  const ac = stile.accentColor;
+  const esc = (t) => String(t == null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const iban = String(cfg.iban || "").trim();
+  const righeHtml = (p.righe || []).map(r => `<tr>
+      <td class="desc">${esc(r.descrizione)}</td>
+      <td class="qta">${esc(r.qta)}</td>
+      <td class="imp">${String(r.importo == null ? "" : r.importo).trim() === "" ? "" : fmPrevEuro(fmPrevImporto(r.importo))}</td>
+    </tr>`).join("");
+  const firmaImg = stile.firmaPresidenteUrl
+    ? `<img src="${esc(stile.firmaPresidenteUrl)}" style="height:42px;max-width:160px;object-fit:contain;display:block;margin:0 auto 4px;" alt="firma">`
+    : `<div class="firma-line"></div>`;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8">
+  <title>Preventivo del ${fmPrevData(p.data)} - ${esc(p.intestatario)}</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=Open+Sans:wght@300;400;500;600&display=swap');
+    @page { margin: 18mm 20mm; size: A4; }
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { font-family:'${stile.fontBody}',Arial,sans-serif; color:#1a1a2e; background:#fff; }
+    .header { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; margin-bottom:28px; border-bottom:2px solid ${ac}; padding-bottom:16px; }
+    .logo { font-family:'${stile.fontTitle}',Georgia,serif; font-size:22px; font-weight:700; }
+    .sub  { font-size:10px; color:#888; letter-spacing:.1em; text-transform:uppercase; margin-top:2px; }
+    .det  { font-size:11px; color:#666; margin-top:3px; }
+    .num-box { text-align:right; }
+    .num-val { font-family:'${stile.fontTitle}',Georgia,serif; font-size:26px; font-weight:700; color:${ac}; line-height:1; text-transform:uppercase; }
+    .num-date { font-size:12px; color:#666; margin-top:6px; }
+    .ente-box { margin:-8px 0 28px auto; text-align:right; max-width:60%; }
+    .ente-lbl { font-size:10px; color:#888; letter-spacing:.1em; text-transform:uppercase; }
+    .ente-nome { font-size:15px; font-weight:700; margin-top:2px; }
+    .ente-det { font-size:12px; color:#444; margin-top:2px; white-space:pre-wrap; }
+    table { width:100%; border-collapse:collapse; margin-bottom:24px; }
+    th { font-size:10px; color:#888; letter-spacing:.08em; text-transform:uppercase; font-weight:600; text-align:left; padding:0 0 8px; border-bottom:1px solid #ccc; }
+    td { padding:9px 0; border-bottom:1px solid #eee; font-size:13px; vertical-align:top; }
+    tr { page-break-inside:avoid; }
+    .desc { white-space:pre-wrap; padding-right:12px; }
+    .qta { text-align:center; width:60px; }
+    .imp { text-align:right; width:120px; font-weight:600; white-space:nowrap; }
+    .importo-box { text-align:center; margin:24px 0; padding:20px; border:2px solid ${ac}; border-radius:8px; background:${ac}12; page-break-inside:avoid; }
+    .importo-val { font-family:'${stile.fontTitle}',Georgia,serif; font-size:44px; font-weight:700; color:${ac}; line-height:1; }
+    .importo-lbl { font-size:11px; color:#888; letter-spacing:.12em; text-transform:uppercase; margin-top:4px; }
+    .note { font-size:12px; color:#444; white-space:pre-wrap; line-height:1.6; margin-bottom:16px; }
+    .iban-box { font-size:12px; color:#444; text-align:center; margin:-8px 0 16px; line-height:1.6; }
+    .iban-val { font-family:'Courier New',monospace; font-size:15px; font-weight:700; letter-spacing:.06em; color:#1a1a2e; }
+    .iban-int { font-size:11px; color:#888; }
+    .firma-wrap { display:flex; justify-content:flex-end; margin-top:44px; page-break-inside:avoid; }
+    .firma-box  { text-align:center; width:200px; }
+    .firma-line { border-top:1px solid #333; margin-bottom:6px; }
+    .firma-lbl  { font-size:10px; color:#888; text-transform:uppercase; letter-spacing:.08em; }
+  </style></head><body>
+  <div class="header">
+    <div>
+      <div class="logo">${esc(cfg.nomeScuola || "Accademia Musicale")}</div>
+      <div class="sub">${esc(cfg.tipoEnte || "")}</div>
+      ${stile.showIndirizzo !== false && cfg.indirizzo ? `<div class="det">${esc(cfg.indirizzo)}</div>` : ""}
+      ${cfg.codiceFiscale ? `<div class="det">CF: ${esc(cfg.codiceFiscale)}</div>` : ""}
+    </div>
+    <div class="num-box">
+      <div class="num-val">Preventivo</div>
+      <div class="num-date">del ${fmPrevData(p.data)}</div>
+    </div>
+  </div>
+  <div class="ente-box">
+    <div class="ente-lbl">Spett.le</div>
+    <div class="ente-nome">${esc(p.intestatario)}</div>
+    ${p.indirizzo ? `<div class="ente-det">${esc(p.indirizzo)}</div>` : ""}
+    ${p.codiceFiscale ? `<div class="ente-det">c.f. / p.iva ${esc(p.codiceFiscale)}</div>` : ""}
+  </div>
+  <table>
+    <thead><tr><th>Descrizione</th><th class="qta">Q.tà</th><th class="imp">Importo</th></tr></thead>
+    <tbody>${righeHtml}</tbody>
+  </table>
+  <div class="importo-box">
+    <div class="importo-val">${fmPrevEuro(fmPrevTotale(p.righe))}</div>
+    <div class="importo-lbl">Totale preventivo</div>
+  </div>
+  ${p.note ? `<div class="note">${esc(p.note)}</div>` : ""}
+  ${iban ? `<div class="iban-box">Il versamento può essere effettuato sul c/c di ${esc(cfg.nomeScuola || "")} al seguente IBAN:
+    <div class="iban-val">${esc(iban)}</div>${cfg.intestatarioConto ? `<div class="iban-int">intestato a ${esc(cfg.intestatarioConto)}</div>` : ""}</div>` : ""}
+  ${stile.showFirme !== false ? `<div class="firma-wrap"><div class="firma-box">${firmaImg}<div class="firma-lbl">${esc(stile.labelCassiere || "Il cassiere / responsabile")}</div></div></div>` : ""}
+  <script>window.onload=function(){window.print();}<\/script>
+  </body></html>`;
+};
+
+const fmPrevStampa = (p, config) => {
+  const w = window.fmFinestraStampa({ titolo: `Preventivo — ${p.intestatario || ''}` });
+  if (!w) { alert("Abilita i popup per stampare"); return; }
+  w.document.write(fmPrevHtml(p, config));
+  w.document.close();
+};
+
+const PreventivoForm = ({ initial, onSave, onClose }) => {
+  const isMobile = useIsMobile();
+  const rigaVuota = () => ({ k: uid(), descrizione: "", qta: "1", importo: "" });
+  const [f, setF] = useState(() => ({
+    data: (initial && initial.data) || yyyymmdd(new Date()),
+    intestatario: (initial && initial.intestatario) || "",
+    indirizzo: (initial && initial.indirizzo) || "",
+    codiceFiscale: (initial && initial.codiceFiscale) || "",
+    note: (initial && initial.note) || "",
+    righe: initial && initial.righe && initial.righe.length
+      ? initial.righe.map(r => ({ k: uid(), descrizione: r.descrizione || "", qta: String(r.qta == null ? "" : r.qta),
+          importo: r.importo === "" || r.importo == null ? "" : String(r.importo).replace('.', ',') }))
+      : [rigaVuota()],
+  }));
+  const [convenzioni, setConvenzioni] = useState([]);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const set = (k, v) => setF(p => ({ ...p, [k]: v }));
+  const setRiga = (k, campo, v) => setF(p => ({ ...p, righe: p.righe.map(r => r.k === k ? { ...r, [campo]: v } : r) }));
+
+  // Le convenzioni già registrate servono solo a precompilare l'intestatario
+  useEffect(() => {
+    let alive = true;
+    const sb = window.supabaseClient;
+    if (sb) sb.from('convenzioni').select('*').order('denominazione')
+      .then(({ data }) => { if (alive && data) setConvenzioni(data); });
+    return () => { alive = false; };
+  }, []);
+
+  const salva = async () => {
+    if (busy) return;
+    if (!f.data) return setErr("Inserisci la data del preventivo");
+    if (!f.intestatario.trim()) return setErr("Inserisci i dati dell'intestatario");
+    const piene = f.righe.filter(r => r.descrizione.trim() || String(r.importo).trim());
+    if (!piene.length) return setErr("Inserisci almeno una riga");
+    if (piene.some(r => !r.descrizione.trim())) return setErr("Ogni riga deve avere una descrizione");
+    if (piene.some(r => !Number.isFinite(fmPrevImporto(r.importo)))) return setErr("Ogni riga deve avere un importo valido (anche 0)");
+    setBusy(true); setErr("");
+    const errore = await onSave({
+      data: f.data,
+      intestatario: f.intestatario.trim(),
+      indirizzo: f.indirizzo.trim(),
+      codiceFiscale: f.codiceFiscale.trim(),
+      note: f.note.trim(),
+      righe: piene.map(r => ({ descrizione: r.descrizione.trim(), qta: String(r.qta).trim(), importo: fmPrevImporto(r.importo) })),
+    });
+    if (errore) { setErr(errore); setBusy(false); }
+  };
+
+  const campo = { background: C.surface, border: `1px solid ${C.border}`, color: C.text, fontSize: 14,
+    padding: "10px 12px", width: "100%", minWidth: 0, fontFamily: "'Open Sans',sans-serif" };
+
+  return React.createElement('div', { style: { padding: 24, display: "flex", flexDirection: "column", gap: 14 } }
+    , React.createElement(Input, { label: "Data *", type: "date", value: f.data, onChange: e => set("data", e.target.value) })
+    , convenzioni.length > 0 && React.createElement(Sel, { label: "Compila da convenzione (facoltativo)", value: "",
+        options: convenzioni.map(c => ({ value: String(c.id), label: c.denominazione })),
+        onChange: e => {
+          const c = convenzioni.find(x => String(x.id) === e.target.value);
+          if (c) setF(p => ({ ...p, intestatario: c.denominazione || "", indirizzo: c.indirizzo || "", codiceFiscale: c.codice_fiscale || "" }));
+        } })
+    , React.createElement(Input, { label: "Intestatario (nome o ragione sociale) *", value: f.intestatario, onChange: e => set("intestatario", e.target.value) })
+    , React.createElement(Input, { label: "Indirizzo", value: f.indirizzo, onChange: e => set("indirizzo", e.target.value) })
+    , React.createElement(Input, { label: "Codice fiscale / P. IVA", value: f.codiceFiscale, onChange: e => set("codiceFiscale", e.target.value) })
+    , React.createElement('div', { style: { fontSize: 12, color: C.textMuted, letterSpacing: "0.06em", textTransform: "uppercase" } }, "Righe: descrizione, quantità, importo")
+    , f.righe.map(r => React.createElement('div', { key: r.k, style: { display: "grid", gap: 8, alignItems: "start",
+          gridTemplateColumns: isMobile ? "70px 1fr 32px" : "1fr 70px 120px 32px" } }
+        , React.createElement('textarea', { rows: 2, placeholder: "Descrizione", value: r.descrizione,
+            onChange: e => setRiga(r.k, "descrizione", e.target.value),
+            style: { ...campo, resize: "vertical", gridColumn: isMobile ? "1 / -1" : "auto" } })
+        , React.createElement('input', { placeholder: "Q.tà", inputMode: "decimal", value: r.qta, onChange: e => setRiga(r.k, "qta", e.target.value), style: campo })
+        , React.createElement('input', { placeholder: "Importo €", inputMode: "decimal", value: r.importo, onChange: e => setRiga(r.k, "importo", e.target.value), style: campo })
+        , React.createElement('button', { type: "button", title: "Rimuovi riga", disabled: f.righe.length === 1,
+            onClick: () => setF(p => ({ ...p, righe: p.righe.filter(x => x.k !== r.k) })),
+            style: { background: "none", border: "none", color: C.textMuted, padding: "12px 0", cursor: f.righe.length === 1 ? "default" : "pointer", opacity: f.righe.length === 1 ? 0.3 : 1 } }
+          , React.createElement(Ic, { n: "trash", size: 14, stroke: "currentColor" }))
+      ))
+    , React.createElement('div', { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" } }
+      , React.createElement(Btn, { small: true, variant: "secondary", onClick: () => setF(p => ({ ...p, righe: [...p.righe, rigaVuota()] })) }, "+ Aggiungi riga")
+      , React.createElement('div', { style: { fontFamily: "'Oswald',sans-serif", fontSize: 20, fontWeight: 600, color: C.gold } }, "Totale " + fmPrevEuro(fmPrevTotale(f.righe)))
+    )
+    , React.createElement(Textarea, { label: "Note in stampa (facoltative)", value: f.note, onChange: e => set("note", e.target.value), placeholder: "es. validità del preventivo" })
+    , err && React.createElement('div', { style: { fontSize: 13, color: C.red } }, err)
+    , React.createElement('div', { style: { display: "flex", justifyContent: "flex-end", gap: 10 } }
+      , React.createElement(Btn, { variant: "secondary", onClick: onClose }, "Annulla")
+      , React.createElement(Btn, { onClick: salva, disabled: busy }, busy ? "Salvataggio…" : "Salva preventivo")
+    )
+  );
+};
+
+const PreventiviTab = ({ config }) => {
+  const [lista, setLista] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [errore, setErrore] = useState("");
+  const [modal, setModal] = useState(null);   // {tipo:"form"|"delete", item}
+  const [q, setQ] = useState("");
+
+  const daDb = r => ({ id: r.id, data: r.data || "", intestatario: r.intestatario || "", indirizzo: r.indirizzo || "",
+    codiceFiscale: r.codice_fiscale || "", righe: Array.isArray(r.righe) ? r.righe : [], note: r.note || "" });
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const sb = window.supabaseClient;
+      if (!sb) { setErrore("Connessione al database non disponibile"); setLoading(false); return; }
+      const { data, error } = await sb.from('preventivi').select('*').order('data', { ascending: false }).order('created_at', { ascending: false });
+      if (!alive) return;
+      if (error) setErrore("Caricamento non riuscito: " + error.message + " (hai eseguito preventivi.sql su Supabase?)");
+      else setLista((data || []).map(daDb));
+      setLoading(false);
+    })();
+    return () => { alive = false; };
+  }, []);
+
+  // Restituisce il messaggio d'errore, oppure "" se il salvataggio è andato a buon fine
+  const salva = async (p) => {
+    const sb = window.supabaseClient;
+    if (!sb) return "Connessione al database non disponibile";
+    const id = (modal.item && modal.item.id) || uid();
+    const riga = { data: p.data, intestatario: p.intestatario, indirizzo: p.indirizzo || null,
+      codice_fiscale: p.codiceFiscale || null, righe: p.righe, note: p.note || null };
+    const query = modal.item ? sb.from('preventivi').update(riga).eq('id', id) : sb.from('preventivi').insert({ id, ...riga });
+    const { data, error } = await query.select();
+    if (error) return "Salvataggio non riuscito: " + error.message;
+    if (!data || !data.length) return "Salvataggio non riuscito: nessuna riga scritta (permessi insufficienti?)";
+    const nuovo = daDb(data[0]);
+    setLista(l => [nuovo, ...l.filter(x => x.id !== id)].sort((a, b) => b.data.localeCompare(a.data)));
+    setModal(null);
+    return "";
+  };
+
+  const elimina = async () => {
+    const sb = window.supabaseClient;
+    const id = modal.item.id;
+    setModal(null);
+    if (!sb) { setErrore("Connessione al database non disponibile"); return; }
+    const { data, error } = await sb.from('preventivi').delete().eq('id', id).select();
+    if (error || !data || !data.length) { setErrore("Eliminazione non riuscita: " + (error ? error.message : "nessuna riga eliminata")); return; }
+    setErrore("");
+    setLista(l => l.filter(x => x.id !== id));
+  };
+
+  const term = q.trim().toLowerCase();
+  const visibili = !term ? lista : lista.filter(p =>
+    [p.intestatario, p.codiceFiscale, ...p.righe.map(r => r.descrizione)].join(" ").toLowerCase().includes(term));
+  const iconBtn = (title, icon, onClick) => React.createElement('button', { title, onClick,
+      style: { background: "none", border: "none", cursor: "pointer", color: C.textMuted, padding: 6, display: "flex" } }
+    , React.createElement(Ic, { n: icon, size: 14, stroke: "currentColor" }));
+  const th = (t) => React.createElement('div', { style: { fontSize: 10, color: C.textMuted, letterSpacing: "0.08em", textTransform: "uppercase" } }, t);
+  const griglia = { display: "grid", gridTemplateColumns: "90px 1.6fr 2fr 50px 110px 100px", gap: 10, minWidth: 700, padding: "10px 18px" };
+
+  return React.createElement('div', { style: { display: "flex", flexDirection: "column", gap: 14 } }
+    , React.createElement('div', { style: { display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" } }
+      , React.createElement('input', { value: q, onChange: e => setQ(e.target.value), placeholder: "Cerca preventivo...",
+          style: { flex: "1 1 200px", background: C.surface, border: `1px solid ${C.border}`, borderRadius: 8, color: C.text, fontSize: 13, padding: "9px 12px", fontFamily: "'Open Sans',sans-serif" } })
+      , React.createElement('span', { style: { fontSize: 12, color: C.textDim } }, visibili.length, " preventivi")
+      , React.createElement(Btn, { small: true, onClick: () => setModal({ tipo: "form", item: null }) }
+        , React.createElement(Ic, { n: "plus", size: 13, stroke: "#ffffff" }), "Nuovo preventivo")
+    )
+    , errore && React.createElement('div', { style: { fontSize: 13, color: C.red, background: C.redBg, border: `1px solid ${C.redBorder}`, borderRadius: 8, padding: "10px 14px" } }, errore)
+    , React.createElement('div', { style: { background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, overflowX: "auto", WebkitOverflowScrolling: "touch" } }
+      , React.createElement('div', { style: { ...griglia, borderBottom: `1px solid ${C.border}`, background: C.bg } }
+        , th("Data"), th("Dati intestatario"), th("Descrizione"), th("Q.tà"), th("Importo"), th(""))
+      , visibili.length === 0
+        ? React.createElement('div', { style: { padding: "40px 0", textAlign: "center", color: C.textDim, fontSize: 13 } }, loading ? "Caricamento…" : "Nessun preventivo")
+        : visibili.map(p => React.createElement('div', { key: p.id, style: { ...griglia, alignItems: "start", borderBottom: `1px solid ${C.border}20` } }
+          , React.createElement('div', { style: { fontSize: 12, color: C.textMuted } }, fmPrevData(p.data))
+          , React.createElement('div', null
+            , React.createElement('div', { style: { fontSize: 13, fontWeight: 500 } }, p.intestatario)
+            , React.createElement('div', { style: { fontSize: 11, color: C.textMuted } }, [p.indirizzo, p.codiceFiscale].filter(Boolean).join(" · ")))
+          , React.createElement('div', { style: { fontSize: 12, whiteSpace: "pre-wrap" } }, p.righe.map((r, i) => React.createElement('div', { key: i }, r.descrizione)))
+          , React.createElement('div', { style: { fontSize: 12, color: C.textMuted } }, p.righe.map((r, i) => React.createElement('div', { key: i }, r.qta || "—")))
+          , React.createElement('div', { style: { fontFamily: "'Oswald',sans-serif", fontSize: 17, fontWeight: 600, color: C.gold } }, fmPrevEuro(fmPrevTotale(p.righe)))
+          , React.createElement('div', { style: { display: "flex" } }
+            , iconBtn("Stampa preventivo", "receipt", () => fmPrevStampa(p, config))
+            , iconBtn("Modifica", "edit", () => setModal({ tipo: "form", item: p }))
+            , iconBtn("Elimina", "trash", () => setModal({ tipo: "delete", item: p })))
+        ))
+    )
+    , modal && modal.tipo === "form" && React.createElement(Modal, { title: modal.item ? "Modifica preventivo" : "Nuovo preventivo", onClose: () => setModal(null), wide: true }
+      , React.createElement(PreventivoForm, { initial: modal.item, onSave: salva, onClose: () => setModal(null) }))
+    , modal && modal.tipo === "delete" && React.createElement(ConfirmDel, { label: "il preventivo per " + modal.item.intestatario, onConfirm: elimina, onClose: () => setModal(null) })
+  );
+};
+
 const Navbar = ({ tab, setTab, onSelDoc, onSetModal, onSetModalQuota, ruoloCV, isMobile }) => (
   React.createElement('div', { style: {background:C.surface, borderBottom:`1px solid ${C.border}`,
     padding:"0 16px", display:"flex", alignItems:"center", gap:4, flexShrink:0, flexWrap:"wrap"}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 6800}}
@@ -16769,6 +17065,7 @@ const Navbar = ({ tab, setTab, onSelDoc, onSetModal, onSetModalQuota, ruoloCV, i
       {id:"altre_entrate",label:"Altre entrate",            mobileLabel:"Entrate", icon:"up",       adminOnly:true},
       {id:"compensi",     label:"Compensi",                 mobileLabel:"Compensi",icon:"down",     adminOnly:true},
       {id:"altre_uscite", label:"Altre uscite",             mobileLabel:"Uscite",  icon:"minus",    adminOnly:true},
+      {id:"preventivi",   label:"Preventivi",               mobileLabel:"Prevent.",icon:"note",     adminOnly:true},
     ].filter(t => {
       if (ruoloCV==="allievo") return t.id==="quote";
       if (ruoloCV==="docente") return t.id==="compensi" || t.id==="report";
@@ -16858,7 +17155,7 @@ const ContabilitaView = ({ students:propStudents, entrate:propEntrate, setEntrat
       const def = ruoloCV==="allievo"?"quote":ruoloCV==="docente"?"compensi":"report";
       // Scheda richiesta dall'URL (es. aperta in nuova finestra con la rotellina)
       const daUrl = window.FMRoute ? window.FMRoute.prendi("contabilita") : null;
-      const consentite = ruoloCV==="allievo" ? ["quote"] : ruoloCV==="docente" ? ["compensi","report"] : ["report","quote","altre_entrate","compensi","altre_uscite"];
+      const consentite = ruoloCV==="allievo" ? ["quote"] : ruoloCV==="docente" ? ["compensi","report"] : ["report","quote","altre_entrate","compensi","altre_uscite","preventivi"];
       return daUrl && consentite.includes(daUrl) ? daUrl : def;
     });
     React.useEffect(() => { if (window.FMRoute) window.FMRoute.setSub("contabilita", tab); }, [tab]);
@@ -17475,6 +17772,8 @@ const ContabilitaView = ({ students:propStudents, entrate:propEntrate, setEntrat
             )
           );
         })()
+
+        , tab==="preventivi" && ruoloCV==="admin" && React.createElement(PreventiviTab, { config: config })
 
         , tab==="report" && React.createElement(ReportErrorBoundary, null, React.createElement(ReportView, { spese: reportSpese||[], entrate: reportEntrate||[], __self: this, __source: {fileName: _jsxFileName, lineNumber: 7226}}))
           )
