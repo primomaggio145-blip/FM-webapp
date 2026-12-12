@@ -1313,8 +1313,12 @@ function fmVersioneDefaultBrano(brano, lessons, students) {
   return i >= 0 ? i : 0;
 }
 
-const EventoForm = ({ initial, students, brani:_braniEv, docenti:_docentiEv, onSave, onClose }) => {
+const EventoForm = ({ initial, students, brani:_braniEv, docenti:_docentiEv, courses:_coursesEv, onSave, onClose }) => {
   const braniEv = _braniEv || [];
+  // [FM-ESECUTORE-STRUMENTO] strumenti (corsi individuali) tra cui scegliere per chi suona uno strumento diverso da quello che studia
+  const coursesEv = (_coursesEv && _coursesEv.length) ? _coursesEv : ((window.__FM_DATA__ && window.__FM_DATA__.courses) || []);
+  const strumentiTutti = [...new Set(coursesEv.filter(c => (c.type||c.tipo) !== 'collettivo').map(c => c.name||c.nome).filter(Boolean))];
+  const strumentiAllievo = sid => { const st = (students||[]).find(x => String(x.id) === String(sid)); return st ? [st.instrument||st.corso, ...(st.extraInstruments||[])].filter(Boolean) : []; };
   const docentiEv = (_docentiEv && _docentiEv.length) ? _docentiEv : (window.__docenti__ || []); // [FM-PROGRAMMA-AUTO] docenti aggiungibili come esecutori
   const def = initial || {id:"",tipo:"saggio",titolo:"",data:"",ora:"",luogo:"",capienza:100,
     biglietto:false,prezzoBiglietto:0,stato:"programmato",descrizione:"",note:"",programma:[],partecipanti:[],prenotazioni:[]};
@@ -1347,14 +1351,28 @@ const EventoForm = ({ initial, students, brani:_braniEv, docenti:_docentiEv, onS
     set("programma",(f.programma||[]).map(p=>{
       if(p.id!==pid) return p;
       const has=(p.allievi||[]).find(a=>a.studentId===sid);
-      return {...p, allievi:has?p.allievi.filter(a=>a.studentId!==sid):[...(p.allievi||[]),{studentId:sid,studentName:sname}]};
+      if (has) return {...p, allievi:p.allievi.filter(a=>a.studentId!==sid)};
+      // [FM-ESECUTORE-RUOLO] una persona è docente O partecipante in un brano: se era già inserita come docente (stesso nome) passa ad allievo
+      const kn = fmPNorm(sname);
+      return {...p, allievi:[...(p.allievi||[]),{studentId:sid,studentName:sname}], docenti:(p.docenti||[]).filter(d=>fmPNorm(d.docenteName)!==kn)};
     }));
+  };
+  // [FM-ESECUTORE-STRUMENTO] strumento con cui l'allievo suona QUESTO brano ('' = quello che studia)
+  const setStrumentoAllievoBrano = (pid,sid,strumento) => {
+    set("programma",(f.programma||[]).map(p=>p.id!==pid ? p : {...p, allievi:(p.allievi||[]).map(a=>{
+      if(String(a.studentId)!==String(sid)) return a;
+      if(strumento) return {...a, strumento};
+      const {strumento:_x, ...resto} = a; return resto;
+    })}));
   };
   const toggleDocenteBrano = (pid,did,dname) => {
     set("programma",(f.programma||[]).map(p=>{
       if(p.id!==pid) return p;
       const cur=p.docenti||[]; const has=cur.some(d=>String(d.docenteId)===String(did));
-      return {...p, docenti: has?cur.filter(d=>String(d.docenteId)!==String(did)):[...cur,{docenteId:did,docenteName:dname}]};
+      if (has) return {...p, docenti:cur.filter(d=>String(d.docenteId)!==String(did))};
+      // [FM-ESECUTORE-RUOLO] se era già inserito come partecipante (stesso nome) passa a docente convocato
+      const kn = fmPNorm(dname);
+      return {...p, docenti:[...cur,{docenteId:did,docenteName:dname}], allievi:(p.allievi||[]).filter(a=>fmPNorm(a.studentName)!==kn)};
     }));
   };
   const moveBrano = (idx,dir) => {
@@ -1468,15 +1486,33 @@ const EventoForm = ({ initial, students, brani:_braniEv, docenti:_docentiEv, onS
                     , label
                     , React.createElement('button', {type:"button",onClick:onRem,title:"Rimuovi",style:{background:"none",border:"none",cursor:"pointer",color:C.textMuted,fontSize:13,lineHeight:1,padding:0}}, "✕")
                   );
+                  // [FM-ESECUTORE-STRUMENTO] chip allievo con scelta dello strumento suonato in questo brano
+                  const chipAllievo = a => {
+                    const propri = strumentiAllievo(a.studentId);
+                    let altri = strumentiTutti.filter(x=>!propri.includes(x));
+                    if (a.strumento && !propri.includes(a.strumento) && !altri.includes(a.strumento)) altri = [...altri, a.strumento];
+                    return React.createElement('span', {key:"a"+a.studentId, style:{display:"inline-flex",alignItems:"center",flexWrap:"wrap",gap:6,padding:"3px 6px 3px 10px",borderRadius:14,fontSize:11,background:tp.hex+"18",border:`1px solid ${tp.hex}`,color:C.text}}
+                      , a.studentName
+                      , React.createElement('select', {value:a.strumento||"", title:"Strumento con cui suona in questo brano (se diverso da quello che studia)",
+                          onChange:e=>setStrumentoAllievoBrano(prog.id,a.studentId,e.target.value),
+                          style:{fontSize:10,padding:"1px 3px",borderRadius:6,border:`1px solid ${a.strumento?C.goldDim:C.border}`,background:a.strumento?C.goldBg:C.surface,color:a.strumento?C.gold:C.textMuted,maxWidth:140,fontFamily:"'Open Sans',sans-serif"}}
+                        , React.createElement('option', {value:""}, "🎯 "+(propri.length?propri.join(" / "):"strumento"))
+                        , propri.length>1 && propri.map(o=>React.createElement('option',{key:"p"+o,value:o},o))
+                        , altri.length>0 && React.createElement('optgroup', {label:"Altro strumento"}, altri.map(o=>React.createElement('option',{key:"x"+o,value:o},o)))
+                      )
+                      , React.createElement('button', {type:"button",onClick:()=>toggleAllievoBrano(prog.id,a.studentId,a.studentName),title:"Rimuovi",style:{background:"none",border:"none",cursor:"pointer",color:C.textMuted,fontSize:13,lineHeight:1,padding:0}}, "✕")
+                    );
+                  };
+                  const _nomiDoc = new Set(docentiEv.map(d=>fmPNorm(d.nome||d.name))), _nomiStu = new Set((students||[]).map(x=>fmPNorm(x.name||x.nome)));
                   const itemsAggiunta = [
-                    ...students.filter(s=>!selAl.some(a=>String(a.studentId)===String(s.id))).map(s=>({id:"a:"+s.id,tipo:"allievo",rid:s.id,nome:s.name||s.nome||""})),
-                    ...docentiEv.filter(d=>!selDoc.some(x=>String(x.docenteId)===String(d.id))).map(d=>({id:"d:"+d.id,tipo:"docente",rid:d.id,nome:d.nome||d.name||""})),
+                    ...students.filter(s=>!selAl.some(a=>String(a.studentId)===String(s.id))).map(s=>({id:"a:"+s.id,tipo:"allievo",rid:s.id,nome:s.name||s.nome||"",amb:_nomiDoc.has(fmPNorm(s.name||s.nome))})),
+                    ...docentiEv.filter(d=>!selDoc.some(x=>String(x.docenteId)===String(d.id))).map(d=>({id:"d:"+d.id,tipo:"docente",rid:d.id,nome:d.nome||d.name||"",amb:_nomiStu.has(fmPNorm(d.nome||d.name))})),
                   ].filter(it=>it.nome);
                   return React.createElement(React.Fragment, null
                     , React.createElement('div', {style:{fontSize:10,color:C.textMuted,textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:6}}, "Esecutori:")
                     , (selAl.length+selDoc.length)===0 && React.createElement('div', {style:{fontSize:11,color:C.textDim,fontStyle:"italic",marginBottom:6}}, collegati.length===0 ? "Nessun allievo collegato al brano — aggiungi gli esecutori qui sotto" : "Nessun esecutore selezionato")
                     , (selAl.length+selDoc.length)>0 && React.createElement('div', {style:{display:"flex",flexWrap:"wrap",gap:6,marginBottom:8}}
-                      , selAl.map(a=>chip("a"+a.studentId, a.studentName, tp.hex, ()=>toggleAllievoBrano(prog.id,a.studentId,a.studentName)))
+                      , selAl.map(a=>chipAllievo(a))
                       , selDoc.map(d=>chip("d"+d.docenteId, "🎓 "+d.docenteName, C.teal, ()=>toggleDocenteBrano(prog.id,d.docenteId,d.docenteName)))
                     )
                     , nonInclusi.length>0 && React.createElement('div', {style:{display:"flex",flexWrap:"wrap",alignItems:"center",gap:6,marginBottom:8}}
@@ -1486,9 +1522,9 @@ const EventoForm = ({ initial, students, brani:_braniEv, docenti:_docentiEv, onS
                     )
                     , React.createElement(RicercaESeleziona, {
                         items: itemsAggiunta,
-                        getSearchText: it => it.nome + (it.tipo==="docente"?" docente":" allievo"),
-                        renderOption: it => (it.tipo==="docente"?"🎓 ":"")+it.nome+(it.tipo==="docente"?" (docente)":""),
-                        placeholder: "Aggiungi altro allievo o docente...",
+                        getSearchText: it => it.nome + (it.tipo==="docente"?" docente convocato":" allievo partecipante"),
+                        renderOption: it => it.tipo==="docente" ? ("🎓 "+it.nome+" (docente convocato)") : (it.nome+(it.amb?" (partecipante)":"")),   // [FM-ESECUTORE-RUOLO] chi è sia allievo sia docente compare due volte, con il ruolo esplicito
+                        placeholder: "Aggiungi altro allievo (partecipante) o docente convocato...",
                         emptyLabel: "Nessun risultato",
                         onSelect: it => it.tipo==="docente" ? toggleDocenteBrano(prog.id,it.rid,it.nome) : toggleAllievoBrano(prog.id,it.rid,it.nome),
                       })
@@ -1535,14 +1571,15 @@ const EventoForm = ({ initial, students, brani:_braniEv, docenti:_docentiEv, onS
 const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: studentsTab, docenti: docentiTab, courses: coursesTab, readOnly }) => {
   // Restituisce il testo performer con corso accoppiato a ciascun nome:
   // "Mario Rossi - Pianoforte, Luigi Bianchi - Chitarra"
-  const getPerformerConCorso = React.useCallback((nomePerformer) => {
+  const getPerformerConCorso = React.useCallback((nomePerformer, corsiSel, ruoliSel) => {
     if (!nomePerformer || !studentsTab || studentsTab.length===0) return nomePerformer||'';
     const norm = (s) => (s||'').toLowerCase().trim().replace(/\s+/g,' ');
     const nomi = nomePerformer.split(',').map(n=>n.trim()).filter(Boolean);
     return nomi.map(nome => {
       const target = norm(nome);
-      const stu = studentsTab.find(s => norm(s.name||s.nome) === target);
-      const corso = stu ? (stu.instrument||stu.corso||'') : '';
+      const _kk = fmPNorm(nome);
+      const stu = (ruoliSel && ruoliSel[_kk] === 'docente') ? null : studentsTab.find(s => norm(s.name||s.nome) === target);   // [FM-ESECUTORE-RUOLO]
+      const corso = (corsiSel && corsiSel[_kk]) || (stu ? (stu.instrument||stu.corso||'') : '');   // [FM-ESECUTORE-STRUMENTO]
       return corso ? (nome+' - '+corso) : nome;
     }).join(', ');
   }, [studentsTab]);
@@ -1559,11 +1596,11 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
   const bandNorm = (s) => (s||'').toLowerCase().replace(/(^|\s)(prof\.?ssa|prof\.?|m°|maestro|maestra)(?=\s|$)/g,' ').replace(/\s+/g,' ').trim();
   const bandEsc = (t) => String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   // Strumenti di una persona (allievo: strumento + extra; docente: corsi assegnati)
-  const bandStrumenti = (nome) => {
+  const bandStrumenti = (nome, ruoliSel) => {
     const stuList = studentsTab || [], docList = docentiTab || [], corsi = coursesTab || [];
     const k = bandNorm(nome);
     let strumenti = [];
-    const stu = stuList.find(s => bandNorm(s.name||s.nome) === k);
+    const stu = (ruoliSel && ruoliSel[k] === 'docente') ? null : stuList.find(s => bandNorm(s.name||s.nome) === k);   // [FM-ESECUTORE-RUOLO]
     if (stu) strumenti = [stu.instrument||stu.corso, ...(stu.extraInstruments||[])].filter(Boolean);
     if (strumenti.length === 0) {
       const doc = docList.find(d => bandNorm(d.nome||d.name) === k);
@@ -1578,11 +1615,17 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     return strumenti;
   };
   // true se il nome è di un docente (e non di un allievo)
-  const bandIsDocente = (nome) => {
+  const bandIsDocente = (nome, ruoliSel) => {
     const k = bandNorm(nome);
     const isStu = (studentsTab||[]).some(s => bandNorm(s.name||s.nome) === k);
-    return !isStu && (docentiTab||[]).some(d => bandNorm(d.nome||d.name) === k);
+    const isDoc = (docentiTab||[]).some(d => bandNorm(d.nome||d.name) === k);
+    if (isDoc && ruoliSel && ruoliSel[k] === 'docente') return true;   // [FM-ESECUTORE-RUOLO]
+    return !isStu && isDoc;
   };
+  // [FM-ESECUTORE-RUOLO] nome che è sia allievo sia docente: il ruolo va scelto
+  const bandAmbiguo = (nome) => { const k = bandNorm(nome); return (studentsTab||[]).some(s => bandNorm(s.name||s.nome) === k) && (docentiTab||[]).some(d => bandNorm(d.nome||d.name) === k); };
+  // [FM-ESECUTORE-STRUMENTO] tutti gli strumenti (corsi individuali) tra cui scegliere
+  const bandTuttiStrumenti = () => [...new Set((coursesTab||[]).filter(c => (c.tipo||c.type)!=='collettivo').map(c => c.name||c.nome).filter(Boolean))];
   const bandColor = (re, label) => {
     const corsi = coursesTab || [];
     const corso = corsi.find(c => (c.tipo||c.type)!=='collettivo' && re.test(c.name||c.nome||'') && c.colore);
@@ -1595,7 +1638,7 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     return '#1a4fa0';
   };
   // Colonne di UN brano: solo gli strumenti con almeno una persona che suona in quel brano
-  const getColonneBrano = (performerText, corsiSel) => {   // [FM-PROVE] corsiSel: corso scelto per brano da chi ne frequenta più d'uno
+  const getColonneBrano = (performerText, corsiSel, ruoliSel) => {   // [FM-PROVE] corsiSel: corso scelto per brano da chi ne frequenta più d'uno
     const nomi = []; const visti = new Set();
     (performerText||'').split(',').map(n=>n.trim()).filter(Boolean).forEach(n => {
       const k = bandNorm(n); if (k && !visti.has(k)) { visti.add(k); nomi.push(n); }
@@ -1603,10 +1646,10 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     const cols = BAND_COLS.map(c => ({ key:c.key, re:c.re, nomi:[] }));
     const altri = {};
     nomi.forEach(nome => {
-      let strumenti = bandStrumenti(nome);
+      let strumenti = bandStrumenti(nome, ruoliSel);
       const _scelto = corsiSel && corsiSel[bandNorm(nome)];
-      if (_scelto && strumenti.includes(_scelto)) strumenti = [_scelto];   // [FM-PROVE] solo il corso scelto per questo brano
-      const persona = { nome: nome, doc: bandIsDocente(nome) };
+      if (_scelto) strumenti = [_scelto];   // [FM-PROVE] solo il corso scelto per questo brano (anche diverso da quelli che studia)
+      const persona = { nome: nome, doc: bandIsDocente(nome, ruoliSel) };
       let piazzato = false;
       cols.forEach(c => { if (strumenti.some(st => c.re.test(st))) { c.nomi.push(persona); piazzato = true; } });
       if (!piazzato) {
@@ -1621,8 +1664,8 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     });
     return out;
   };
-  const buildBranoTableHtml = (performerText, corsiSel) => {
-    const colonne = getColonneBrano(performerText, corsiSel);
+  const buildBranoTableHtml = (performerText, corsiSel, ruoliSel) => {
+    const colonne = getColonneBrano(performerText, corsiSel, ruoliSel);
     if (colonne.length === 0) return '';
     const hexOk = (h) => /^#[0-9a-f]{6}$/i.test(h||'');
     const th = colonne.map(c => '<th style="background:'+(hexOk(c.colore)?c.colore+'38':'#1a4fa00d')+';border-bottom:2px solid '+(hexOk(c.colore)?c.colore:'#1a4fa0')+'">'+bandEsc(c.key)+'</th>').join('');
@@ -1656,6 +1699,9 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     if (evento.scaletta && evento.scaletta.length > 0) return fmScalConVid(evento.scaletta);
     return fmScalConVid(autoItems);
   });
+
+  // [FM-ESECUTORE-RUOLO] voci con ruoli/strumenti ricavati dal programma: servono solo per mostrare e calcolare, non si salvano
+  const itemsR = React.useMemo(() => fmScalArricchita(items, evento.programma), [items, evento.programma]);
 
   const [showAdd, setShowAdd] = React.useState(false);
   const [addText, setAddText] = React.useState('');
@@ -1734,6 +1780,19 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     });
     save(newItems);
   };
+  // [FM-ESECUTORE-RUOLO] Ruolo con cui un nome (sia allievo sia docente) compare in questo brano: ruoli = { "<nome norm.>": "allievo"|"docente" }
+  const setRuoloBrano = (idx, nome, valore) => {
+    const newItems = items.map((it,i) => {
+      if (i !== idx) return it;
+      const ruoli = { ...(it.ruoli || {}) };
+      const k = bandNorm(nome);
+      if (valore) ruoli[k] = valore; else delete ruoli[k];
+      const out = { ...it, ruoli };
+      if (Object.keys(ruoli).length === 0) delete out.ruoli;
+      return out;
+    });
+    save(newItems);
+  };
 
   // Importa da programma SENZA azzerare la scaletta esistente: aggiunge solo
   // i brani non già presenti (confronto per nome brano, case-insensitive)
@@ -1757,8 +1816,8 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
   const handlePrint = () => {
     const w = window.fmFinestraStampa({ titolo: 'Programma — '+(evento.titolo||'') });
     if (!w) { alert('Abilita i popup per stampare'); return; }
-    const rows = items.map((s,i) => {
-      const perf = s.performer ? buildBranoTableHtml(s.performer, s.corsi) : '';
+    const rows = itemsR.map((s,i) => {
+      const perf = s.performer ? buildBranoTableHtml(s.performer, s.corsi, s.ruoli) : '';
       const nota = s.note ? '<div style="font-size:10.5px;color:#b8860b;margin-top:4px;font-style:italic">📝 '+s.note+'</div>' : '';
       return '<tr><td style="width:44px;text-align:center;font-weight:700;color:#1a4fa0;font-size:16px;padding:16px 8px">'+(i+1)+'</td>'
         +'<td style="padding:14px 16px"><div style="font-size:15px;font-weight:600">'+s.brano+'</div>'+perf+nota+'</td></tr>';
@@ -1924,24 +1983,46 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
             React.createElement('div', {style:{fontSize:13,fontWeight:600,
               overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}, item.brano),
             item.performer && React.createElement('div', {style:{fontSize:11,color:C.textMuted,marginTop:1}},
-              getPerformerConCorso(item.performer)
+              getPerformerConCorso(item.performer, (itemsR[idx]||item).corsi, (itemsR[idx]||item).ruoli)
             ),
-            /* [FM-PROVE] scelta del corso/strumento per chi frequenta più corsi */
+            /* [FM-PROVE] [FM-ESECUTORE-RUOLO] [FM-ESECUTORE-STRUMENTO] ruolo (partecipante / docente convocato) e strumento con cui si suona in questo brano */
             item.performer && (function(){
-              var multi = fmSplitPerformer(item.performer).filter(function(n){ return bandStrumenti(n).length > 1; });
-              if (multi.length === 0) return null;
+              var itR = itemsR[idx] || item;
+              var daProg = itR._ruoliProg || {};
+              var nomi = fmSplitPerformer(item.performer).filter(function(n){
+                var k = bandNorm(n);
+                return (bandAmbiguo(n) && !daProg[k]) || bandStrumenti(n, itR.ruoli).length > 1 || (itR.corsi && itR.corsi[k]);
+              });
+              if (nomi.length === 0) return null;
+              var selStyle = function(on){ return {fontSize:11,padding:'2px 6px',borderRadius:5,border:'1px solid '+(on?C.goldDim:C.border),
+                background:on?C.goldBg:C.bg,color:on?C.gold:C.text,fontFamily:"'Open Sans',sans-serif"}; };
               return React.createElement('div', {style:{marginTop:5,display:'flex',flexDirection:'column',gap:3}},
-                multi.map(function(n){
-                  var opts = bandStrumenti(n);
-                  var sel = (item.corsi && item.corsi[bandNorm(n)]) || '';
-                  if (readOnly) return sel ? React.createElement('div', {key:n, style:{fontSize:11,color:C.gold}}, '🎯 '+n+': '+sel) : null;
-                  return React.createElement('label', {key:n, style:{fontSize:11,color:C.textMuted,display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}},
-                    '🎯 '+n+' suona con:',
-                    React.createElement('select', {value:sel, onChange:function(e){ setCorsoBrano(idx, n, e.target.value); },
-                      style:{fontSize:11,padding:'2px 6px',borderRadius:5,border:'1px solid '+(sel?C.goldDim:C.border),
-                        background:sel?C.goldBg:C.bg,color:sel?C.gold:C.text,fontFamily:"'Open Sans',sans-serif"}},
-                      React.createElement('option', {value:''}, '— da scegliere —'),
-                      opts.map(function(o){ return React.createElement('option', {key:o, value:o}, o); })));
+                nomi.map(function(n){
+                  var k = bandNorm(n);
+                  var ruolo = (itR.ruoli && itR.ruoli[k]) || '';
+                  var ambiguo = bandAmbiguo(n);
+                  var propri = bandStrumenti(n, itR.ruoli);
+                  var altri = bandTuttiStrumenti().filter(function(x){ return propri.indexOf(x) < 0; });
+                  var sel = (itR.corsi && itR.corsi[k]) || '';
+                  if (sel && propri.indexOf(sel) < 0 && altri.indexOf(sel) < 0) altri = altri.concat([sel]);
+                  if (readOnly) {
+                    var parti = [];
+                    if (ambiguo && ruolo === 'docente') parti.push('docente convocato');
+                    if (sel) parti.push(sel);
+                    return parti.length ? React.createElement('div', {key:n, style:{fontSize:11,color:C.gold}}, '🎯 '+n+': '+parti.join(' · ')) : null;
+                  }
+                  return React.createElement('div', {key:n, style:{fontSize:11,color:C.textMuted,display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}},
+                    '🎯 '+n,
+                    (ambiguo && !daProg[k]) && React.createElement('select', {value:ruolo||'allievo', title:'Questa persona è sia allievo sia docente: come partecipa a questo brano?',
+                      onChange:function(e){ setRuoloBrano(idx, n, e.target.value); }, style:selStyle(ruolo==='docente')},
+                      React.createElement('option', {value:'allievo'}, 'Partecipante'),
+                      React.createElement('option', {value:'docente'}, 'Docente convocato')),
+                    ' suona con:',
+                    React.createElement('select', {value:sel, onChange:function(e){ setCorsoBrano(idx, n, e.target.value); }, style:selStyle(!!sel)},
+                      React.createElement('option', {value:''}, propri.length > 1 ? '— da scegliere —' : ('— '+(propri[0]||'predefinito')+' —')),
+                      propri.map(function(o){ return React.createElement('option', {key:'p'+o, value:o}, o); }),
+                      altri.length > 0 && React.createElement('optgroup', {label:'Altro strumento'},
+                        altri.map(function(o){ return React.createElement('option', {key:'x'+o, value:o}, o); }))));
                 }));
             })(),
             /* Nota: editabile inline al click, altrimenti mostrata come testo */
@@ -2012,14 +2093,17 @@ const derivePartecipanti = (evento, studentsList) => {
       const k = keyFor(a.studentId, a.studentName);
       if (!map[k]) map[k] = {studentId:a.studentId||null, studentName:a.studentName||'', brani:new Set()};
       if (p.branoTitle) map[k].brani.add(p.branoTitle);
+      if (a.strumento) (map[k].strumenti = map[k].strumenti || new Set()).add(a.strumento);   // [FM-ESECUTORE-STRUMENTO]
     });
   });
 
   // 2. Da scaletta (performer testo libero — split su virgola, match per nome)
-  (evento.scaletta||[]).forEach(s => {
+  fmScalArricchita(evento.scaletta||[], evento.programma||[]).forEach(s => {
     const nomi = (s.performer||'').split(',').map(n=>n.trim()).filter(Boolean);
     nomi.forEach(nome => {
       const stu = stuList.find(st => (st.name||st.nome||'').toLowerCase() === nome.toLowerCase());
+      // [FM-ESECUTORE-RUOLO] stesso nome di un allievo ma inserito come DOCENTE convocato → non è un partecipante
+      if (stu && s.ruoli && s.ruoli[fmPNorm(nome)] === 'docente') return;
       const k = keyFor(stu?stu.id:null, nome);
       if (!map[k]) map[k] = {studentId: stu?stu.id:null, studentName:nome, brani:new Set()};
       if (s.brano) map[k].brani.add(s.brano);
@@ -2039,7 +2123,7 @@ const derivePartecipanti = (evento, studentsList) => {
     if (!map[k]) map[k] = {studentId:p.studentId||null, studentName:p.studentName||'', brani: new Set(p.brani||[])};
   });
 
-  return Object.values(map).map(p => ({...p, brani: Array.from(p.brani)}));
+  return Object.values(map).map(({strumenti, ...p}) => ({...p, brani: Array.from(p.brani), ...(strumenti && strumenti.size ? {strumenti: Array.from(strumenti)} : {})}));
 };
 
 // [FM-SCALETTA-SYNC] ─── Esecutori della scaletta allineati a programma e lezioni ───────────────────
@@ -2091,6 +2175,25 @@ const fmAbbinaScaletta = (scaletta, prog) => {
   coppie.sort((x, y) => y.comuni - x.comuni || x.i - y.i || x.j - y.j);
   coppie.forEach(c => { if (!out[c.i] && !usate.has(c.j)) { out[c.i] = pr[c.j]; usate.add(c.j); } });
   return out;
+};
+// [FM-ESECUTORE-RUOLO] Ruolo (allievo/docente) e strumento di ogni esecutore, ricavati dal programma strutturato.
+// La scaletta tiene gli esecutori come testo libero: un docente che è anche allievo (stesso nome) non si distingueva
+// e finiva sempre tra i partecipanti. Qui ogni voce di scaletta riceve ruoli = { "<nome norm.>": "allievo"|"docente" }
+// e corsi = { "<nome norm.>": "Strumento" } (strumento scelto nel programma, anche diverso da quello che l'allievo studia).
+// Ciò che è stato scelto A MANO nella voce di scaletta (item.ruoli / item.corsi) ha la precedenza. Non si salva mai.
+const fmScalArricchita = (scaletta, programma) => {
+  const sc = Array.isArray(scaletta) ? scaletta : [];
+  const pr = Array.isArray(programma) ? programma : [];
+  if (!sc.length || !pr.length) return sc;
+  const abb = fmAbbinaScaletta(sc, pr);
+  return sc.map((it, i) => {
+    const p = abb[i];
+    if (!it || !p) return it;
+    const ruoli = {}, corsi = {};
+    (p.allievi||[]).forEach(a => { if (!a || !a.studentName) return; const k = fmPNorm(a.studentName); ruoli[k] = 'allievo'; if (a.strumento) corsi[k] = a.strumento; });
+    (p.docenti||[]).forEach(d => { if (!d || !d.docenteName) return; const k = fmPNorm(d.docenteName); if (!ruoli[k]) ruoli[k] = 'docente'; });
+    return { ...it, ruoli: { ...ruoli, ...(it.ruoli||{}) }, corsi: { ...corsi, ...(it.corsi||{}) }, _ruoliProg: ruoli };
+  });
 };
 const fmRiallineaScaletta = (scaletta, vecchioProg, nuovoProg) => {
   const sc = Array.isArray(scaletta) ? scaletta : [];
@@ -2350,9 +2453,9 @@ const ListaBraniTab = ({ evento, canEdit, onSaveLista, brani: braniCatalog }) =>
 const fmPNorm = s => String(s==null?'':s).toLowerCase().replace(/(^|\s)(prof\.?ssa|prof\.?|m°|maestro|maestra)(?=\s|$)/g,' ').replace(/\s+/g,' ').trim();
 const fmPEsc  = t => String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 // Strumenti/corsi di una persona (allievo: strumento + extra; docente: corsi assegnati)
-const fmPStrumenti = (nome, students, docenti, courses) => {
+const fmPStrumenti = (nome, students, docenti, courses, ruolo) => {
   const k = fmPNorm(nome);
-  const stu = (students||[]).find(s => fmPNorm(s.name||s.nome) === k);
+  const stu = ruolo === 'docente' ? null : (students||[]).find(s => fmPNorm(s.name||s.nome) === k);   // [FM-ESECUTORE-RUOLO]
   if (stu) return [stu.instrument||stu.corso, ...(stu.extraInstruments||[])].filter(Boolean);
   const doc = (docenti||[]).find(d => fmPNorm(d.nome||d.name) === k);
   if (!doc) return [];
@@ -2362,12 +2465,13 @@ const fmPStrumenti = (nome, students, docenti, courses) => {
   return st;
 };
 // { tipo:'allievo'|'docente'|'altro', id, nome, strumenti }
-const fmPPersona = (nome, students, docenti, courses) => {
+const fmPPersona = (nome, students, docenti, courses, ruolo) => {
   const k = fmPNorm(nome);
   const stu = (students||[]).find(s => fmPNorm(s.name||s.nome) === k);
-  if (stu) return { tipo:'allievo', id:stu.id, nome:stu.name||stu.nome, strumenti:fmPStrumenti(nome, students, docenti, courses) };
   const doc = (docenti||[]).find(d => fmPNorm(d.nome||d.name) === k);
-  if (doc) return { tipo:'docente', id:doc.id, nome:doc.nome||doc.name, strumenti:fmPStrumenti(nome, students, docenti, courses) };
+  // [FM-ESECUTORE-RUOLO] nome sia di allievo che di docente: decide il ruolo scelto (default: allievo, come prima)
+  if (doc && (ruolo === 'docente' || !stu)) return { tipo:'docente', id:doc.id, nome:doc.nome||doc.name, strumenti:fmPStrumenti(nome, students, docenti, courses, 'docente') };
+  if (stu) return { tipo:'allievo', id:stu.id, nome:stu.name||stu.nome, strumenti:fmPStrumenti(nome, students, docenti, courses, 'allievo') };
   return { tipo:'altro', id:null, nome:String(nome||'').trim(), strumenti:[] };
 };
 // [FM-BRANI-RIPETUTI] prova.brani = titoli scelti; prova.voci (allineato) = id della singola esecuzione in scaletta.
@@ -2409,13 +2513,13 @@ const fmProvaCalcola = (prova, scaletta, students, docenti, courses) => {
   const part = new Map(), docAuto = new Map();
   items.forEach(it => fmSplitPerformer(it.performer).forEach(n => {
     const k = fmPNorm(n); if (!k) return;
-    const p = fmPPersona(n, students, docenti, courses);
+    const p = fmPPersona(n, students, docenti, courses, it.ruoli && it.ruoli[k]);   // [FM-ESECUTORE-RUOLO]
     if (p.tipo === 'docente') { if (!docAuto.has(String(p.id))) docAuto.set(String(p.id), { id:String(p.id), nome:p.nome }); return; }
     const key = p.tipo === 'allievo' ? 'a'+String(p.id) : 'n'+k;
     if (!part.has(key)) part.set(key, { tipo:p.tipo, id:p.id, nome:p.nome, strumenti:p.strumenti, scelti:[] });
     const e = part.get(key);
     const sel = it.corsi && it.corsi[k];
-    if (sel && p.strumenti.includes(sel) && !e.scelti.includes(sel)) e.scelti.push(sel);
+    if (sel && !e.scelti.includes(sel)) e.scelti.push(sel);   // [FM-ESECUTORE-STRUMENTO] anche uno strumento diverso da quelli che studia
   }));
   const extra = ((prova&&prova.docentiExtra)||[]).map(String);
   const docIds = [...new Set([...docAuto.keys(), ...extra])].filter(id => (docenti||[]).some(d => String(d.id) === id));
@@ -2423,7 +2527,7 @@ const fmProvaCalcola = (prova, scaletta, students, docenti, courses) => {
   return { partecipanti:[...part.values()], docentiConv };
 };
 // "Mario Rossi (Chitarra)": il corso si mostra solo se l'esecutore ne ha più d'uno e ne è stato scelto uno
-const fmProvaEtichettaPart = p => (p.strumenti.length > 1 && p.scelti.length) ? (p.nome+' ('+p.scelti.join(', ')+')') : p.nome;
+const fmProvaEtichettaPart = p => (p.scelti.length && (p.strumenti.length > 1 || p.scelti.some(x => !p.strumenti.includes(x)))) ? (p.nome+' ('+p.scelti.join(', ')+')') : p.nome;
 // Docente principale effettivo (quello scelto, se è tra i convocati, altrimenti il primo)
 const fmProvaPrincipale = (prova, docentiConv) => {
   const ids = (docentiConv||[]).map(d => d.id);
@@ -2508,8 +2612,8 @@ const ProveTab = ({ evento, students, docenti, courses, lessons, setLessons, onU
   const [aperte, setAperte] = React.useState({});   // dettagli aperti per prova (id → true)
   const [chiusi,  setChiusi]  = React.useState({});   // giorni compressi (data → true)
   const [dir,     setDir]     = React.useState(null); // ordinamento scelto con il pulsante: null | 'asc' | 'desc'
-  const scaletta = fmScalConVid((evento.scaletta && evento.scaletta.length > 0) ? evento.scaletta
-    : (evento.programma||[]).map(p => ({ brano: p.branoTitle||p.title||'', performer: fmNomiVoceProgramma(p).join(', '), ...(p.id ? { vid:p.id } : {}) })).filter(x => x.brano));
+  const scaletta = fmScalArricchita(fmScalConVid((evento.scaletta && evento.scaletta.length > 0) ? evento.scaletta
+    : (evento.programma||[]).map(p => ({ brano: p.branoTitle||p.title||'', performer: fmNomiVoceProgramma(p).join(', '), ...(p.id ? { vid:p.id } : {}) })).filter(x => x.brano)), evento.programma);   // [FM-ESECUTORE-RUOLO]
   const braniScaletta = scaletta.filter(s => s && s.brano);
   const collettivi = (courses||[]).filter(c => (c.type||c.tipo) === 'collettivo');
   const sale = (typeof ROOMS === 'function') ? ROOMS() : [];
@@ -2897,7 +3001,7 @@ const EventoDetail = ({ evento: eventoRaw, students, docenti:docentiED, courses:
                           , initials(p.studentName)
                         )
                         , React.createElement('div', {style:{flex:1}}
-                          , React.createElement('div', {style:{fontSize:14,fontWeight:500}}, p.studentName)
+                          , React.createElement('div', {style:{fontSize:14,fontWeight:500}}, p.studentName, (p.strumenti&&p.strumenti.length) ? React.createElement('span', {style:{fontSize:11,color:C.gold,fontWeight:400,marginLeft:8}}, '🎯 '+p.strumenti.join(' / ')) : null)
                           , hasProg3 && (p.brani||[]).length>0 && React.createElement('div', {style:{fontSize:11,color:C.textDim,marginTop:2}}, (p.brani||[]).join(" · "))
                         )
                       )
@@ -3455,7 +3559,7 @@ const ConcertiView = ({ students:propStudents, brani:propBraniCV, quickAction, c
         onUpdate: handleUpdate, __self: this, __source: {fileName: _jsxFileName, lineNumber: 8897}})
       , modal==="edit" && (
         React.createElement(Modal, { title: "Modifica evento" , onClose: ()=>setModal(null), wide: true, __self: this, __source: {fileName: _jsxFileName, lineNumber: 8903}}
-          , React.createElement(EventoForm, { initial: selected, students: students, brani: propBraniCV||[], docenti: propDocentiCV, onSave: handleSave, onClose: ()=>setModal(null), __self: this, __source: {fileName: _jsxFileName, lineNumber: 8904}})
+          , React.createElement(EventoForm, { initial: selected, students: students, brani: propBraniCV||[], docenti: propDocentiCV, courses: propCoursesCV, onSave: handleSave, onClose: ()=>setModal(null), __self: this, __source: {fileName: _jsxFileName, lineNumber: 8904}})
         )
       )
       , modal==="del" && selected && (
@@ -3630,7 +3734,7 @@ const ConcertiView = ({ students:propStudents, brani:propBraniCV, quickAction, c
       /* Modal nuovo evento */
       , modal==="new" && (
         React.createElement(Modal, { title: "Nuovo evento" , onClose: ()=>setModal(null), wide: true, __self: this, __source: {fileName: _jsxFileName, lineNumber: 9069}}
-          , React.createElement(EventoForm, { students: students, brani: propBraniCV||[], docenti: propDocentiCV, onSave: handleSave, onClose: ()=>setModal(null), __self: this, __source: {fileName: _jsxFileName, lineNumber: 9070}})
+          , React.createElement(EventoForm, { students: students, brani: propBraniCV||[], docenti: propDocentiCV, courses: propCoursesCV, onSave: handleSave, onClose: ()=>setModal(null), __self: this, __source: {fileName: _jsxFileName, lineNumber: 9070}})
         )
       )
     )
