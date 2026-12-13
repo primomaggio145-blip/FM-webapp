@@ -1818,28 +1818,28 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     const w = window.fmFinestraStampa({ titolo: 'Programma — '+(evento.titolo||'') });
     if (!w) { alert('Abilita i popup per stampare'); return; }
     const rows = itemsR.map((s,i) => {
-      const perf = s.performer ? (s.tipo === 'intervento' ? '<div style="font-size:12px;margin-top:4px">🎤 '+bandEsc(s.performer)+'</div>' : buildBranoTableHtml(s.performer, s.corsi, s.ruoli)) : '';
-      const nota = s.note ? '<div style="font-size:10.5px;color:#b8860b;margin-top:4px;font-style:italic">📝 '+s.note+'</div>' : '';
-      return '<tr><td style="width:44px;text-align:center;font-weight:700;color:#1a4fa0;font-size:16px;padding:16px 8px">'+(i+1)+'</td>'
-        +'<td style="padding:14px 16px"><div style="font-size:15px;font-weight:600">'+s.brano+'</div>'+perf+nota+'</td></tr>';
+      const perf = s.performer ? (s.tipo === 'intervento' ? '<div style="font-size:11px;margin-top:2px">Interviene: '+bandEsc(s.performer)+'</div>' : buildBranoTableHtml(s.performer, s.corsi, s.ruoli)) : '';
+      const nota = s.note ? '<div style="font-size:10px;color:#b8860b;margin-top:2px;font-style:italic">📝 '+bandEsc(s.note).replace(/\n/g,' · ')+'</div>' : '';
+      return '<tr><td style="width:26px;text-align:center;font-weight:700;color:#1a4fa0;font-size:14px;padding:5px 3px">'+(i+1)+'</td>'
+        +'<td style="padding:5px 4px"><div style="font-size:13.5px;font-weight:600;line-height:1.25">'+(s.tipo==='intervento'?'🎤 ':'')+bandEsc(s.brano)+'</div>'+perf+nota+'</td></tr>';
     }).join('');
     const dataStr = evento.data ? new Date(evento.data+'T00:00:00').toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'}) : '';
     w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Programma – '+evento.titolo+'</title>'
       +'<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=DM+Sans:wght@400;500&display=swap" rel="stylesheet">'
-      +'<style>@page{margin:20mm 22mm;size:A4}*{margin:0;padding:0;box-sizing:border-box}'
-      +'body{font-family:\'DM Sans\',sans-serif;color:#1a1a2e;background:#fff;padding:40px}'
-      +'.hdr{border-bottom:2px solid #1a4fa0;padding-bottom:16px;margin-bottom:32px}'
-      +'.ttl{font-family:\'Cormorant Garamond\',serif;font-size:30px;font-weight:700}'
-      +'.sub{font-size:12px;color:#888;margin-top:6px}'
+      +'<style>@page{margin:6mm 7mm;size:A4}*{margin:0;padding:0;box-sizing:border-box}'
+      +'body{font-family:\'DM Sans\',sans-serif;color:#1a1a2e;background:#fff;padding:0}'
+      +'.hdr{border-bottom:1.5px solid #1a4fa0;padding-bottom:2px;margin-bottom:3px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}'
+      +'.ttl{font-family:\'Cormorant Garamond\',serif;font-size:17px;font-weight:700}'
+      +'.sub{font-size:9.5px;color:#666}'
       +'table{width:100%;border-collapse:collapse}'
       +'*{-webkit-print-color-adjust:exact;print-color-adjust:exact}'
-      +'table.lista tr{border-bottom:1px solid #eee}table.lista tr:last-child{border:none}'
-      +'table.bt{width:auto;border-collapse:collapse;margin-top:6px}'
-      +'table.bt th{color:#333;font-size:8px;letter-spacing:.08em;padding:2px 8px;text-align:left;border:1px solid #fff;font-weight:700}'
-      +'table.bt td{vertical-align:top;padding:2px 8px;border:1px solid #fff;text-align:left}'
-      +'.bn{font-size:10.5px;font-weight:400;color:#1a1a2e;white-space:nowrap}.bd{font-weight:700}.bs{font-size:10.5px;color:#888}</style>'
+      +'table.lista tr{border-bottom:1px solid #ddd;page-break-inside:avoid}table.lista tr:last-child{border:none}'
+      +'table.bt{width:auto;border-collapse:collapse;margin-top:3px}'
+      +'table.bt th{color:#333;font-size:8px;letter-spacing:.06em;padding:1px 6px;text-align:left;border:1px solid #fff;font-weight:700;line-height:1.3}'
+      +'table.bt td{vertical-align:top;padding:2px 6px;border:1px solid #fff;text-align:left;line-height:1.25}'
+      +'.bn{font-size:11px;font-weight:400;color:#1a1a2e;white-space:nowrap}.bd{font-weight:700}.bs{font-size:11px;color:#888}</style>'
       +'</head><body>'
-      +'<div class="hdr"><div class="ttl">'+evento.titolo+'</div>'
+      +'<div class="hdr"><div class="ttl">'+bandEsc(evento.titolo)+'</div>'
       +'<div class="sub">'+dataStr+' '+(evento.ora||'')+' · '+(evento.luogo||'')+'</div></div>'
       +'<table class="lista">'+rows+'</table>'
       +'<script>window.onload=function(){window.print()}<\/script>'
