@@ -1704,6 +1704,7 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
   const itemsR = React.useMemo(() => fmScalArricchita(items, evento.programma), [items, evento.programma]);
 
   const [showAdd, setShowAdd] = React.useState(false);
+  const [addTipo, setAddTipo] = React.useState('brano');   // [FM-INTERVENTO] 'brano' | 'intervento'
   const [addText, setAddText] = React.useState('');
   const [addPerf, setAddPerf] = React.useState('');
   const [addNote, setAddNote] = React.useState('');
@@ -1755,7 +1756,7 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
 
   const addItem = () => {
     if (!addText.trim()) return;
-    const newItems = [...items, { brano: addText.trim(), performer: addPerf.trim(), note: addNote.trim(), vid: uid() }];
+    const newItems = [...items, { brano: addText.trim(), performer: addPerf.trim(), note: addNote.trim(), vid: uid(), ...(addTipo === 'intervento' ? { tipo: 'intervento' } : {}) }];
     save(newItems);
     setAddText(''); setAddPerf(''); setAddNote(''); setShowAdd(false);
   };
@@ -1817,7 +1818,7 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     const w = window.fmFinestraStampa({ titolo: 'Programma — '+(evento.titolo||'') });
     if (!w) { alert('Abilita i popup per stampare'); return; }
     const rows = itemsR.map((s,i) => {
-      const perf = s.performer ? buildBranoTableHtml(s.performer, s.corsi, s.ruoli) : '';
+      const perf = s.performer ? (s.tipo === 'intervento' ? '<div style="font-size:12px;margin-top:4px">🎤 '+bandEsc(s.performer)+'</div>' : buildBranoTableHtml(s.performer, s.corsi, s.ruoli)) : '';
       const nota = s.note ? '<div style="font-size:10.5px;color:#b8860b;margin-top:4px;font-style:italic">📝 '+s.note+'</div>' : '';
       return '<tr><td style="width:44px;text-align:center;font-weight:700;color:#1a4fa0;font-size:16px;padding:16px 8px">'+(i+1)+'</td>'
         +'<td style="padding:14px 16px"><div style="font-size:15px;font-weight:600">'+s.brano+'</div>'+perf+nota+'</td></tr>';
@@ -1846,18 +1847,59 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     w.document.close();
   };
 
+  // [FM-PRESENTATORE] Stampa semplice, solo bianco/nero, il più compatta possibile: titolo · partecipante-strumento · docente-strumento · note
+  const handlePrintPresentatore = () => {
+    const w = window.fmFinestraStampa({ titolo: 'Scaletta presentatore — '+(evento.titolo||'') });
+    if (!w) { alert('Abilita i popup per stampare'); return; }
+    const esc = bandEsc;
+    const righe = itemsR.map((s,i) => {
+      const nota = esc(s.note||'').replace(/\n/g,'<br>');
+      if (s.tipo === 'intervento') {
+        return '<tr class="iv"><td class="n">'+(i+1)+'</td><td class="t"><span class="tag">INTERVENTO</span> '+esc(s.brano)+'</td>'
+          +'<td colspan="2">'+(s.performer ? esc(s.performer) : '')+'</td><td>'+nota+'</td></tr>';
+      }
+      const part = [], doc = [];
+      fmSplitPerformer(s.performer).forEach(n => {
+        const k = bandNorm(n), isDoc = bandIsDocente(n, s.ruoli);
+        const scelto = s.corsi && s.corsi[k];
+        const str = scelto ? [scelto] : (isDoc ? bandStrumenti(n, s.ruoli) : bandStrumenti(n, s.ruoli).slice(0,1));
+        (isDoc ? doc : part).push(esc(n) + (str.length ? ' – ' + esc(str.join(' / ')) : ''));
+      });
+      return '<tr><td class="n">'+(i+1)+'</td><td class="t">'+esc(s.brano)+'</td><td>'+part.join('<br>')+'</td><td>'+doc.join('<br>')+'</td><td>'+nota+'</td></tr>';
+    }).join('');
+    const dataStr = evento.data ? new Date(evento.data+'T00:00:00').toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'}) : '';
+    w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Scaletta presentatore – '+esc(evento.titolo)+'</title>'
+      +'<style>@page{size:A4 portrait;margin:8mm 9mm}*{margin:0;padding:0;box-sizing:border-box}'
+      +'body{font-family:Arial,Helvetica,sans-serif;color:#000;background:#fff;font-size:9pt;line-height:1.2}'
+      +'h1{font-size:13pt;margin-bottom:1px}.sub{font-size:8.5pt;margin-bottom:5px;border-bottom:1.5px solid #000;padding-bottom:3px}'
+      +'table{width:100%;border-collapse:collapse;table-layout:fixed}thead{display:table-header-group}'
+      +'th{font-size:8pt;text-transform:uppercase;text-align:left;border-bottom:1.5px solid #000;padding:2px 4px}'
+      +'td{border-bottom:.5pt solid #555;padding:2px 4px;vertical-align:top;word-wrap:break-word}'
+      +'tr{page-break-inside:avoid}td.n{text-align:center;font-weight:700;width:6mm}td.t{font-weight:700}'
+      +'tr.iv td{font-style:italic;border-top:1px solid #000;border-bottom:1px solid #000}'
+      +'.tag{background:#000;color:#fff;font-size:7pt;font-style:normal;padding:0 3px;margin-right:3px}'
+      +'</style></head><body>'
+      +'<h1>'+esc(evento.titolo)+'</h1><div class="sub">'+esc(dataStr)+' '+esc(evento.ora||'')+(evento.luogo?' · '+esc(evento.luogo):'')+'</div>'
+      +'<table><colgroup><col style="width:6mm"><col style="width:31%"><col style="width:25%"><col style="width:20%"><col></colgroup>'
+      +'<thead><tr><th>#</th><th>Brano / Intervento</th><th>Partecipante – strumento</th><th>Docente – strumento</th><th>Note</th></tr></thead>'
+      +'<tbody>'+righe+'</tbody></table>'
+      +'<script>window.onload=function(){window.print()}<\/script>'
+      +'</body></html>');
+    w.document.close();
+  };
+
   const btnStyle = (extra) => Object.assign({
     display:'flex',alignItems:'center',justifyContent:'center',
     borderRadius:6,border:'1px solid '+C.border,
     background:C.bg,cursor:'pointer',fontSize:13
   }, extra||{});
 
-  return React.createElement('div', {style:{maxWidth:1500}},
+  return React.createElement('div', {style:{maxWidth:980}},
 
     /* ── toolbar ── */
     React.createElement('div', {style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:16,flexWrap:'wrap',gap:8}},
       React.createElement('div', {style:{fontSize:13,color:C.textMuted}},
-        items.length > 0 ? items.length+' brani in scaletta' : 'Scaletta vuota'
+        items.length > 0 ? (items.filter(x=>x.tipo!=='intervento').length+' brani'+(items.some(x=>x.tipo==='intervento')?' · '+items.filter(x=>x.tipo==='intervento').length+' interventi':'')+' in scaletta') : 'Scaletta vuota'
       ),
       React.createElement('div', {style:{display:'flex',gap:8,flexWrap:'wrap'}},
         !readOnly && React.createElement('button', {onClick:importaDaProgramma,
@@ -1865,10 +1907,20 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
             background:C.bg,color:C.textMuted,cursor:'pointer'}},
           autoItems.length > 0 ? '➕ Aggiungi da programma ('+autoItems.length+')' : '➕ Aggiungi da programma'
         ),
-        !readOnly && React.createElement('button', {onClick:()=>setShowAdd(v=>!v),
+        !readOnly && React.createElement('button', {onClick:()=>{ if (showAdd && addTipo==='brano') setShowAdd(false); else { setAddTipo('brano'); setShowAdd(true); } },
           style:{fontSize:12,padding:'6px 12px',borderRadius:7,
             border:'1px solid '+C.goldDim,background:C.goldBg,color:C.gold,cursor:'pointer'}},
-          showAdd ? '✕ Annulla' : '+ Aggiungi brano'
+          (showAdd && addTipo==='brano') ? '✕ Annulla' : '+ Aggiungi brano'
+        ),
+        !readOnly && React.createElement('button', {onClick:()=>{ if (showAdd && addTipo==='intervento') setShowAdd(false); else { setAddTipo('intervento'); setShowAdd(true); } },   /* [FM-INTERVENTO] */
+          style:{fontSize:12,padding:'6px 12px',borderRadius:7,
+            border:'1px solid '+C.goldDim,background:C.goldBg,color:C.gold,cursor:'pointer'}},
+          (showAdd && addTipo==='intervento') ? '✕ Annulla' : '+ Aggiungi intervento'
+        ),
+        items.length > 0 && React.createElement('button', {onClick:handlePrintPresentatore,   /* [FM-PRESENTATORE] */
+          style:{display:'flex',alignItems:'center',gap:5,fontSize:12,padding:'6px 12px',
+            borderRadius:7,border:'1px solid '+C.border,background:C.bg,color:C.text,cursor:'pointer'}},
+          React.createElement(Ic,{n:'print',size:12,stroke:C.text}), ' Stampa presentatore'
         ),
         items.length > 0 && React.createElement('button', {onClick:handlePrint,
           style:{display:'flex',alignItems:'center',gap:5,fontSize:12,padding:'6px 12px',
@@ -1880,16 +1932,16 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
 
     /* ── form aggiungi brano ── */
     showAdd && !readOnly && React.createElement('div', {style:{background:C.surface,border:'1px solid '+C.goldDim,borderRadius:10,padding:16,marginBottom:14,display:'flex',flexDirection:'column',gap:10}},
-      React.createElement('div', {style:{fontSize:11,color:C.gold,fontWeight:600,letterSpacing:'.06em',textTransform:'uppercase',marginBottom:2}}, 'Aggiungi brano alla scaletta'),
+      React.createElement('div', {style:{fontSize:11,color:C.gold,fontWeight:600,letterSpacing:'.06em',textTransform:'uppercase',marginBottom:2}}, addTipo==='intervento' ? 'Aggiungi intervento alla scaletta' : 'Aggiungi brano alla scaletta'),
       React.createElement('div', {style:{display:'flex',gap:8,flexWrap:'wrap'}},
         React.createElement('div', {style:{flex:'2 1 200px'}},
-          React.createElement('label', {style:{fontSize:10,color:C.textMuted,display:'block',marginBottom:4}}, 'TITOLO BRANO *'),
+          React.createElement('label', {style:{fontSize:10,color:C.textMuted,display:'block',marginBottom:4}}, addTipo==='intervento' ? 'TITOLO INTERVENTO *' : 'TITOLO BRANO *'),
           React.createElement('input', {
             value: addText,
             onChange: e=>setAddText(e.target.value),
             onKeyDown: e=>{if(e.key==='Enter')addItem();},
-            placeholder: 'Es. Notturno Op.9 – Chopin',
-            list: 'scaletta-brani-list',
+            placeholder: addTipo==='intervento' ? 'Es. Saluto del Sindaco' : 'Es. Notturno Op.9 – Chopin',
+            list: addTipo==='intervento' ? undefined : 'scaletta-brani-list',
             style:{width:'100%',background:C.bg,border:'1px solid '+C.border,borderRadius:7,
               color:C.text,fontSize:13,padding:'8px 12px',fontFamily:"'Open Sans',sans-serif"}
           }),
@@ -1898,24 +1950,25 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
           )
         ),
         React.createElement('div', {style:{flex:'1 1 140px'}},
-          React.createElement('label', {style:{fontSize:10,color:C.textMuted,display:'block',marginBottom:4}}, 'ESECUTORE'),
+          React.createElement('label', {style:{fontSize:10,color:C.textMuted,display:'block',marginBottom:4}}, addTipo==='intervento' ? 'CHI INTERVIENE' : 'ESECUTORE'),
           React.createElement('input', {
             value: addPerf,
             onChange: e=>setAddPerf(e.target.value),
             onKeyDown: e=>{if(e.key==='Enter')addItem();},
-            placeholder: 'Nome allievo',
+            placeholder: addTipo==='intervento' ? 'Es. Sindaco, ospite, presentatore' : 'Nome allievo',
             style:{width:'100%',background:C.bg,border:'1px solid '+C.border,borderRadius:7,
               color:C.text,fontSize:13,padding:'8px 12px',fontFamily:"'Open Sans',sans-serif"}
           })
         )
       ),
       React.createElement('div', null,
-        React.createElement('label', {style:{fontSize:10,color:C.textMuted,display:'block',marginBottom:4}}, 'NOTE (facoltative)'),
-        React.createElement('input', {
+        React.createElement('label', {style:{fontSize:10,color:C.textMuted,display:'block',marginBottom:4}}, addTipo==='intervento' ? 'COSA DIRE / NOTE PER IL PRESENTATORE' : 'NOTE (facoltative)'),
+        React.createElement(addTipo==='intervento' ? 'textarea' : 'input', {
           value: addNote,
+          rows: addTipo==='intervento' ? 3 : undefined,
           onChange: e=>setAddNote(e.target.value),
-          onKeyDown: e=>{if(e.key==='Enter')addItem();},
-          placeholder: 'Es. Cambio microfono, durata 4min...',
+          onKeyDown: e=>{if(e.key==='Enter' && addTipo!=='intervento')addItem();},
+          placeholder: addTipo==='intervento' ? 'Es. Ringraziare gli sponsor, annunciare la pausa di 10 minuti...' : 'Es. Cambio microfono, durata 4min...',
           style:{width:'100%',background:C.bg,border:'1px solid '+C.border,borderRadius:7,
             color:C.text,fontSize:13,padding:'8px 12px',fontFamily:"'Open Sans',sans-serif"}
         })
@@ -1924,7 +1977,7 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
         style:{alignSelf:'flex-start',padding:'7px 18px',borderRadius:7,border:'none',
           background:C.gold,color:"#ffffff",cursor:'pointer',fontSize:13,fontWeight:600,
           fontFamily:"'Open Sans',sans-serif"}},
-        'Aggiungi'
+        addTipo==='intervento' ? 'Aggiungi intervento' : 'Aggiungi'
       )
     ),
 
@@ -1942,7 +1995,7 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     ),
 
     /* ── lista brani ── */
-    items.length > 0 && React.createElement('div', {style:{display:'grid',gridTemplateColumns:'repeat(auto-fill, minmax(420px, 1fr))',gap:8,alignItems:'start'}},
+    items.length > 0 && React.createElement('div', {style:{display:'grid',gridTemplateColumns:'1fr',gap:8,alignItems:'start'   /* una voce sotto l'altra: l'ordine si legge subito */}},
       items.map(function(item, idx) {
         var _isOver = dragIdx !== null && overIdx === idx && dragIdx !== idx;
         return React.createElement('div', {key:item.vid || (String(idx)+item.brano),
@@ -1981,12 +2034,15 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
           /* testo */
           React.createElement('div', {style:{flex:1,minWidth:0}},
             React.createElement('div', {style:{fontSize:13,fontWeight:600,
-              overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}, item.brano),
-            item.performer && React.createElement('div', {style:{fontSize:11,color:C.textMuted,marginTop:1}},
+              overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}},
+              item.tipo==='intervento' && React.createElement('span', {style:{fontSize:9,fontWeight:700,letterSpacing:'.06em',padding:'1px 6px',borderRadius:4,marginRight:7,background:C.goldBg,border:'1px solid '+C.goldDim,color:C.gold,verticalAlign:'middle'}}, '🎤 INTERVENTO'),
+              item.brano),
+            item.performer && item.tipo==='intervento' && React.createElement('div', {style:{fontSize:11,color:C.textMuted,marginTop:1}}, 'Interviene: '+item.performer),
+            item.performer && item.tipo!=='intervento' && React.createElement('div', {style:{fontSize:11,color:C.textMuted,marginTop:1}},
               getPerformerConCorso(item.performer, (itemsR[idx]||item).corsi, (itemsR[idx]||item).ruoli)
             ),
             /* [FM-PROVE] [FM-ESECUTORE-RUOLO] [FM-ESECUTORE-STRUMENTO] ruolo (partecipante / docente convocato) e strumento con cui si suona in questo brano */
-            item.performer && (function(){
+            item.performer && item.tipo!=='intervento' && (function(){
               var itR = itemsR[idx] || item;
               var daProg = itR._ruoliProg || {};
               var nomi = fmSplitPerformer(item.performer).filter(function(n){
@@ -2026,23 +2082,24 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
                 }));
             })(),
             /* Nota: editabile inline al click, altrimenti mostrata come testo */
-            readOnly ? (item.note ? React.createElement('div', {style:{fontSize:11,color:C.gold,marginTop:3}}, item.note) : null)
+            readOnly ? (item.note ? React.createElement('div', {style:{fontSize:11,color:C.gold,marginTop:3,whiteSpace:'pre-wrap'}}, item.note) : null)
             : editingNoteIdx === idx
-              ? React.createElement('input', {
+              ? React.createElement(item.tipo==='intervento' ? 'textarea' : 'input', {
                   autoFocus: true,
+                  rows: item.tipo==='intervento' ? 3 : undefined,
                   value: noteTemp,
                   onChange: e=>setNoteTemp(e.target.value),
                   onBlur: () => { updateNote(idx, noteTemp); setEditingNoteIdx(null); },
-                  onKeyDown: e=>{ if(e.key==='Enter'){ updateNote(idx, noteTemp); setEditingNoteIdx(null); } if(e.key==='Escape'){ setEditingNoteIdx(null); } },
+                  onKeyDown: e=>{ if(e.key==='Enter' && item.tipo!=='intervento'){ updateNote(idx, noteTemp); setEditingNoteIdx(null); } if(e.key==='Escape'){ setEditingNoteIdx(null); } },
                   placeholder: 'Note (facoltative)...',
                   style:{width:'100%',marginTop:4,fontSize:11,padding:'4px 7px',borderRadius:5,
                     border:'1px solid '+C.goldDim,background:C.bg,color:C.text,fontFamily:"'Open Sans',sans-serif"}
                 })
               : React.createElement('div', {
                   onClick: ()=>{ setEditingNoteIdx(idx); setNoteTemp(item.note||''); },
-                  style:{fontSize:11,color:item.note?C.gold:C.textDim,marginTop:3,cursor:'pointer',
+                  style:{fontSize:11,color:item.note?C.gold:C.textDim,marginTop:3,cursor:'pointer',whiteSpace:'pre-wrap',
                     fontStyle:item.note?'normal':'italic'}
-                }, item.note || '📝 Aggiungi nota...')
+                }, item.note || (item.tipo==='intervento' ? '📝 Aggiungi cosa dire...' : '📝 Aggiungi nota...'))
           ),
 
           /* bottoni */
@@ -2099,6 +2156,7 @@ const derivePartecipanti = (evento, studentsList) => {
 
   // 2. Da scaletta (performer testo libero — split su virgola, match per nome)
   fmScalArricchita(evento.scaletta||[], evento.programma||[]).forEach(s => {
+    if (s && s.tipo === 'intervento') return;   // [FM-INTERVENTO] chi interviene non è un partecipante
     const nomi = (s.performer||'').split(',').map(n=>n.trim()).filter(Boolean);
     nomi.forEach(nome => {
       const stu = stuList.find(st => (st.name||st.nome||'').toLowerCase() === nome.toLowerCase());
@@ -2124,6 +2182,51 @@ const derivePartecipanti = (evento, studentsList) => {
   });
 
   return Object.values(map).map(({strumenti, ...p}) => ({...p, brani: Array.from(p.brani), ...(strumenti && strumenti.size ? {strumenti: Array.from(strumenti)} : {})}));
+};
+
+// [FM-DOCENTI-VISTA] Elenco per le schede Partecipanti e Report: allievi (come derivePartecipanti) + docenti convocati
+// (esecutori nel programma/scaletta come docente, oppure convocati alle prove). Un docente che è anche allievo compare
+// UNA volta sola, con il badge docente. Solo per la visualizzazione: la sincronizzazione su DB resta quella degli allievi.
+const fmPartecipantiConDocenti = (evento, students, docenti, courses) => {
+  const base = derivePartecipanti(evento, students).map(p => ({ ...p }));
+  const stuList = students || [], docList = docenti || [];
+  const docMap = new Map();
+  const add = (doc, brano) => {
+    if (!doc) return;
+    const k = fmPNorm(doc.nome || doc.name);
+    if (!k) return;
+    if (!docMap.has(k)) docMap.set(k, { doc, brani: new Set() });
+    if (brano) docMap.get(k).brani.add(brano);
+  };
+  const perId = id => docList.find(d => String(d.id) === String(id));
+  const perNome = n => docList.find(d => fmPNorm(d.nome || d.name) === fmPNorm(n));
+  (evento.programma || []).forEach(p => (p.docenti || []).forEach(d => {
+    if (d) add(perId(d.docenteId) || perNome(d.docenteName), p.branoTitle || p.title);
+  }));
+  fmScalArricchita(evento.scaletta || [], evento.programma || []).forEach(it => {
+    if (!it || it.tipo === 'intervento') return;
+    fmSplitPerformer(it.performer).forEach(n => {
+      const k = fmPNorm(n), doc = perNome(n);
+      if (!doc) return;
+      const isStu = stuList.some(x => fmPNorm(x.name || x.nome) === k);
+      if (!isStu || (it.ruoli && it.ruoli[k] === 'docente')) add(doc, it.brano);
+    });
+  });
+  (evento.prove || []).forEach(pr => [pr && pr.docenteId, ...((pr && pr.docentiExtra) || [])].forEach(id => {
+    if (id != null && id !== '') add(perId(id));
+  }));
+  docMap.forEach(({ doc, brani }, k) => {
+    const nome = doc.nome || doc.name;
+    const strumenti = fmPStrumenti(nome, stuList, docList, courses, 'docente');
+    const es = base.find(p => fmPNorm(p.studentName) === k);
+    if (es) {
+      es.docente = true; es.docenteStrumenti = strumenti;
+      es.brani = [...new Set([...(es.brani || []), ...brani])];
+    } else {
+      base.push({ studentId: null, studentName: nome, brani: [...brani], docente: true, docenteStrumenti: strumenti });
+    }
+  });
+  return base;
 };
 
 // [FM-SCALETTA-SYNC] ─── Esecutori della scaletta allineati a programma e lezioni ───────────────────
@@ -2165,7 +2268,7 @@ const fmAbbinaScaletta = (scaletta, prog) => {
   });
   const coppie = [];
   sc.forEach((it, i) => {
-    if (!it || out[i]) return;
+    if (!it || out[i] || it.tipo === 'intervento') return;   // [FM-INTERVENTO] mai abbinato a un brano del programma
     const nomi = new Set(fmSplitPerformer(it.performer).map(fmScalNorm));
     pr.forEach((p, j) => {
       if (usate.has(j) || titolo(p) !== fmScalNorm(it.brano)) return;
@@ -2294,7 +2397,7 @@ const fmSyncLezioneBraniConcerti = async (lesson) => {
       // voci di scaletta senza corrispondente nel programma (testo libero) con lo stesso titolo del brano
       const _quante = {}; nuovaScal.forEach(it => { if (it) { const t = fmScalNorm(it.brano); _quante[t] = (_quante[t]||0) + 1; } });
       nuovaScal = nuovaScal.map(it => {
-        if (!it || !_titoliRow.has(fmScalNorm(it.brano))) return it;
+        if (!it || it.tipo === 'intervento' || !_titoliRow.has(fmScalNorm(it.brano))) return it;
         if (_quante[fmScalNorm(it.brano)] > 1) return it;   // [FM-BRANI-RIPETUTI] allineate solo tramite programma
         const nomi = fmSplitPerformer(it.performer);
         const mancanti = studs.map(s => s.name).filter(n => !nomi.some(x => fmScalNorm(x)===fmScalNorm(n)));
@@ -2614,7 +2717,7 @@ const ProveTab = ({ evento, students, docenti, courses, lessons, setLessons, onU
   const [dir,     setDir]     = React.useState(null); // ordinamento scelto con il pulsante: null | 'asc' | 'desc'
   const scaletta = fmScalArricchita(fmScalConVid((evento.scaletta && evento.scaletta.length > 0) ? evento.scaletta
     : (evento.programma||[]).map(p => ({ brano: p.branoTitle||p.title||'', performer: fmNomiVoceProgramma(p).join(', '), ...(p.id ? { vid:p.id } : {}) })).filter(x => x.brano)), evento.programma);   // [FM-ESECUTORE-RUOLO]
-  const braniScaletta = scaletta.filter(s => s && s.brano);
+  const braniScaletta = scaletta.filter(s => s && s.brano && s.tipo !== 'intervento');   // [FM-INTERVENTO] le prove sono solo per i brani
   const collettivi = (courses||[]).filter(c => (c.type||c.tipo) === 'collettivo');
   const sale = (typeof ROOMS === 'function') ? ROOMS() : [];
   const calc = p => fmProvaCalcola(p, scaletta, students, docenti, courses);
@@ -2810,6 +2913,8 @@ const ProveTab = ({ evento, students, docenti, courses, lessons, setLessons, onU
 const EventoDetail = ({ evento: eventoRaw, students, docenti:docentiED, courses:coursesED, brani:_braniED, onEdit, onDelete, onBack, onUpdate, ruolo:_ruoloED, onUpdateLista, lessons:_lessonsED, setLessons:_setLessonsED, onUpdateProve }) => {
   // [FM-PARTECIPANTI-FIX] partecipanti sempre ricalcolati da programma/scaletta (niente allievi rimossi)
   const evento = React.useMemo(() => ({ ...eventoRaw, partecipanti: derivePartecipanti(eventoRaw, students) }), [eventoRaw, students]);
+  // [FM-DOCENTI-VISTA] allievi + docenti convocati, per le schede Partecipanti e Report
+  const partecipantiVista = React.useMemo(() => fmPartecipantiConDocenti(eventoRaw, students, docentiED, coursesED), [eventoRaw, students, docentiED, coursesED]);
   const braniCatalog = _braniED || [];
   // [FM-LISTA-BRANI] Admin: tutte le tab. Docente: solo "Lista brani" (modificabile). Allievo: solo "Lista brani" (sola lettura).
   const ruoloED = _ruoloED || "admin";
@@ -2918,7 +3023,7 @@ const EventoDetail = ({ evento: eventoRaw, students, docenti:docentiED, courses:
             /* KPI row */
             , React.createElement('div', { style: {display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:12}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 8563}}
               , [
-                {l:"Partecipanti",val:evento.partecipanti.length, hex:C.gold},
+                {l:"Partecipanti",val:partecipantiVista.length, hex:C.gold},
                 {l:"Capienza",    val:evento.capienza,            hex:C.blue},
                 {l:"Prenotazioni",val:prenConf.length,            hex:C.teal},
                 {l:"Posti liberi",val:Math.max(0,evento.capienza-postiOcc),hex:postiOcc>=evento.capienza?C.red:C.green},
@@ -2982,7 +3087,7 @@ const EventoDetail = ({ evento: eventoRaw, students, docenti:docentiED, courses:
 
         /* PARTECIPANTI */
         , tab==="partec" && (() => {
-          const lista = derivePartecipanti(evento, students);
+          const lista = partecipantiVista;   // [FM-DOCENTI-VISTA]
           const hasProg3 = lista.some(p=>(p.brani||[]).length>0);
           return React.createElement('div', {style:{maxWidth:680}}
             , lista.length===0
@@ -2993,7 +3098,7 @@ const EventoDetail = ({ evento: eventoRaw, students, docenti:docentiED, courses:
                 )
               : React.createElement('div', {style:{display:"flex",flexDirection:"column",gap:8}}
                   , lista.map((p,i)=>
-                    React.createElement('div', {key:p.studentId, style:{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,overflow:"hidden"}}
+                    React.createElement('div', {key:p.studentId!=null?p.studentId:('d'+i+p.studentName), style:{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,overflow:"hidden"}}
                       , React.createElement('div', {style:{padding:"12px 16px",display:"flex",alignItems:"center",gap:12}}
                         , React.createElement('div', {style:{width:36,height:36,borderRadius:"50%",background:`${C.gold}20`,
                             border:`1px solid ${C.goldDim}`,display:"flex",alignItems:"center",
@@ -3001,7 +3106,7 @@ const EventoDetail = ({ evento: eventoRaw, students, docenti:docentiED, courses:
                           , initials(p.studentName)
                         )
                         , React.createElement('div', {style:{flex:1}}
-                          , React.createElement('div', {style:{fontSize:14,fontWeight:500}}, p.studentName, (p.strumenti&&p.strumenti.length) ? React.createElement('span', {style:{fontSize:11,color:C.gold,fontWeight:400,marginLeft:8}}, '🎯 '+p.strumenti.join(' / ')) : null)
+                          , React.createElement('div', {style:{fontSize:14,fontWeight:500}}, p.studentName, (p.strumenti&&p.strumenti.length) ? React.createElement('span', {style:{fontSize:11,color:C.gold,fontWeight:400,marginLeft:8}}, '🎯 '+p.strumenti.join(' / ')) : null, p.docente ? React.createElement('span', {style:{fontSize:11,color:C.teal,fontWeight:500,marginLeft:8}}, '🎓 Docente'+((p.docenteStrumenti&&p.docenteStrumenti.length)?' · '+p.docenteStrumenti.join(' / '):'')) : null)
                           , hasProg3 && (p.brani||[]).length>0 && React.createElement('div', {style:{fontSize:11,color:C.textDim,marginTop:2}}, (p.brani||[]).join(" · "))
                         )
                       )
@@ -3278,18 +3383,18 @@ const EventoDetail = ({ evento: eventoRaw, students, docenti:docentiED, courses:
                 )
 
                 /* Programma */
-                , evento.partecipanti.length>0 && (
+                , partecipantiVista.length>0 && (   /* [FM-DOCENTI-VISTA] */
                   React.createElement('div', {__self: this, __source: {fileName: _jsxFileName, lineNumber: 8801}}
                     , React.createElement('div', { style: {fontSize:11,fontWeight:600,color:C.textMuted,textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:12}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 8802}}, "Programma partecipanti"
 
                     )
-                    , evento.partecipanti.map((p,i)=>(
-                      React.createElement('div', { key: p.studentId, style: {display:"flex",gap:10,marginBottom:10,paddingBottom:10,
-                        borderBottom:i<evento.partecipanti.length-1?`1px solid ${C.border}20`:"none"}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 8806}}
+                    , partecipantiVista.map((p,i)=>(
+                      React.createElement('div', { key: p.studentId!=null?p.studentId:('d'+i+p.studentName), style: {display:"flex",gap:10,marginBottom:10,paddingBottom:10,
+                        borderBottom:i<partecipantiVista.length-1?`1px solid ${C.border}20`:"none"}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 8806}}
                         , React.createElement('span', { style: {fontFamily:"'Oswald',sans-serif",fontSize:16,color:C.textDim,
                           width:24,flexShrink:0,textAlign:"right"}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 8808}}, i+1, ".")
                         , React.createElement('div', {__self: this, __source: {fileName: _jsxFileName, lineNumber: 8810}}
-                          , React.createElement('div', { style: {fontSize:13,fontWeight:500,marginBottom:3}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 8811}}, p.studentName)
+                          , React.createElement('div', { style: {fontSize:13,fontWeight:500,marginBottom:3}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 8811}}, p.studentName, p.docente ? React.createElement('span', {style:{fontSize:11,color:C.teal,fontWeight:500,marginLeft:8}}, '🎓 Docente'+((p.docenteStrumenti&&p.docenteStrumenti.length)?' · '+p.docenteStrumenti.join(' / '):'')) : null)
                           , p.brani.length>0 && p.brani.map((b,j)=>(
                             React.createElement('div', { key: j, style: {display:"flex",alignItems:"center",gap:5,marginBottom:2}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 8813}}
                               , React.createElement(Ic, { n: "music", size: 10, stroke: C.gold, __self: this, __source: {fileName: _jsxFileName, lineNumber: 8814}})
