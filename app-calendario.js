@@ -5940,6 +5940,7 @@ const corsoDellaLezione = (l, courses) => {
 };
 const lessonHex = (l, courses) => {
   if (l && l._isGcalExternal) return "#94a3b8";
+  if (l && l._isConcertoGiorno) return C.gold;   // [FM-CONCERTO-GIORNO]
   if (isProva(l)) return C.teal;
   if (isSalaProve(l)) return C.orange2;
   const corso = corsoDellaLezione(l, courses);
@@ -9175,7 +9176,7 @@ const DayView = ({ date, lessons, onSelect, isMobile, config, courses, perAula, 
                     )
                     , React.createElement('div', {style:{fontSize:12, color:hex, fontWeight:700}}, (l.hour||"").slice(0,5))
                     , l.tipo==="collettivo"
-                      ? React.createElement('span',{style:{fontSize:11,background:`${hex}15`,color:hex,border:`1px solid ${hex}40`,borderRadius:4,padding:"1px 6px",letterSpacing:"0.04em"}},"Collettiva")
+                      ? React.createElement('span',{style:{fontSize:11,background:`${hex}15`,color:hex,border:`1px solid ${hex}40`,borderRadius:4,padding:"1px 6px",letterSpacing:"0.04em"}},l._isConcertoGiorno ? "Concerto · tutto il giorno" : "Collettiva")
                       : null
                   )
                   , attBadgeEl
@@ -9234,7 +9235,7 @@ const DayView = ({ date, lessons, onSelect, isMobile, config, courses, perAula, 
                     React.createElement(React.Fragment, null
                       , React.createElement('div', { style: {display:"flex", alignItems:"center", gap:8, marginBottom:4, flexWrap:"wrap"}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 4801}}
                         , React.createElement('span', { style: {fontSize:15, fontWeight:600, color:hex}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 4802}}, fmCollNome(l))
-                        , React.createElement('span', { style: {fontSize:11, background:`${hex}15`, color:hex, border:`1px solid ${hex}40`, borderRadius:4, padding:"1px 7px", letterSpacing:"0.05em"}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 4803}}, "Collettiva")
+                        , React.createElement('span', { style: {fontSize:11, background:`${hex}15`, color:hex, border:`1px solid ${hex}40`, borderRadius:4, padding:"1px 7px", letterSpacing:"0.05em"}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 4803}}, l._isConcertoGiorno ? "Concerto · tutto il giorno" : "Collettiva")
                         , l.recurrence !== "Nessuna" && React.createElement(Ic, { n: "repeat", size: 12, stroke: C.textDim, __self: this, __source: {fileName: _jsxFileName, lineNumber: 4806}})
                       )
                       , React.createElement('div', { style: {display:"flex", gap:12, fontSize:12, color:C.textMuted, flexWrap:"wrap"}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 4808}}
@@ -9408,7 +9409,7 @@ const DayView = ({ date, lessons, onSelect, isMobile, config, courses, perAula, 
         , React.createElement('span', {style:{fontSize:10, fontWeight:700, color:hex, flexShrink:0}}, hhmm(it.s))
         , compatta && React.createElement('span', {style:{fontWeight:600, overflow:"hidden", textOverflow:"ellipsis"}}, titolo)
         , isProva(l) && React.createElement('span', {style:{fontSize:9, fontWeight:700, color:C.teal, flexShrink:0}}, "PROVA")
-        , isColl(l) && !compatta && React.createElement('span', {style:{fontSize:9, fontWeight:700, color:hex, flexShrink:0}}, "COLL.")
+        , isColl(l) && !compatta && React.createElement('span', {style:{fontSize:9, fontWeight:700, color:hex, flexShrink:0}}, l._isConcertoGiorno ? "CONCERTO" : "COLL.")
         , l.recurrence && l.recurrence !== "Nessuna" && !compatta && React.createElement(Ic, {n:"repeat", size:9, stroke:C.textDim})
         , dot && React.createElement('span', {style:{width:6, height:6, borderRadius:"50%", background:dot, flexShrink:0, marginLeft:"auto"}})
       )
@@ -13190,7 +13191,91 @@ function fmLezioneSettimanaCorrente(lessons, adesso) {
     .map(x => x.l)[0] || null;
 }
 
-const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, courses:_propCoursesRaw, students:_propStudentsRaw, setStudents:propSetStudents, docenti:_propDocentiRaw, repertorio:propRepertorio, setRepertorio:propSetRepertorio, allegati:propAllegati, setAllegati:propSetAllegati, quickAction:qaCV, clearQuickAction:clearQaCV, userRuolo:propUserRuolo, appUser:_appUserCV, config:calConfig, onNavigate, onQuickAction, gruppi:propGruppiCal, iscrizioniAnno:propIscrizioniCal }) => {
+// ─── [FM-CONCERTO-GIORNO] Dettaglio dell'appuntamento "tutto il giorno" di un concerto ─────────────────────────
+// Docenti: tutti (sola lettura). Allievi: solo i partecipanti al concerto; l'admin può aggiungerne o toglierne.
+// La modifica vale solo per questo appuntamento (colonna concerti.giorno_partecipanti): il concerto resta com'è.
+const ConcertoGiornoModal = ({ concerto, students, docenti, role, onClose, onSalva, onApriConcerto }) => {
+  const [saving, setSaving] = useState(false);
+  const [sel, setSel] = useState("");
+  const ev = concerto || {};
+  const ov = ev.giornoPartecipanti || {};
+  const admin = role === "admin";
+  const part = fmConcertoGiornoPartecipanti(ev, students);
+  const nomiDocenti = (docenti || []).map(d => d.nome || d.name).filter(Boolean);
+  const candidati = (students || []).filter(s => {
+    const nm = fmScalNorm(s.name || s.nome);
+    return !part.some(p => (p.id != null && String(p.id) === String(s.id)) || fmScalNorm(p.name) === nm);
+  }).sort((a, b) => String(a.name || a.nome || "").localeCompare(String(b.name || b.nome || ""), "it"));
+  const haCorrezioni = (ov.aggiunti || []).length > 0 || (ov.esclusi || []).length > 0;
+  const salva = async (nuovo) => { setSaving(true); try { await onSalva(ev.id, nuovo); } finally { setSaving(false); } };
+  const rimuovi = (p) => salva({
+    aggiunti: (ov.aggiunti || []).filter(a => fmGiornoKey(a.id, a.name) !== p.key),
+    esclusi: p.daConcerto ? [...new Set([...(ov.esclusi || []).map(String), p.key])] : (ov.esclusi || []).map(String),
+  });
+  const aggiungi = () => {
+    const stu = (students || []).find(s => String(s.id) === String(sel));
+    if (!stu) return;
+    const k = fmGiornoKey(stu.id, stu.name || stu.nome);
+    const esclusi = (ov.esclusi || []).map(String);
+    setSel("");
+    if (esclusi.includes(k)) salva({ aggiunti: ov.aggiunti || [], esclusi: esclusi.filter(x => x !== k) });
+    else salva({ aggiunti: [...(ov.aggiunti || []), { id: stu.id, name: stu.name || stu.nome }], esclusi });
+  };
+  const lbl = { color: C.textMuted, fontSize: 11 };
+  const chip = (bg, col, bor) => ({ display: "inline-flex", alignItems: "center", gap: 5, padding: "2px 9px", borderRadius: 12, fontSize: 11, background: bg, color: col, border: "1px solid " + bor });
+  return React.createElement(Modal, { title: "Concerto — appuntamento del giorno", onClose: onClose }
+    , React.createElement('div', { style: { padding: "8px 0", display: "flex", flexDirection: "column", gap: 14 } }
+      , React.createElement('div', { style: { background: C.goldBg, border: "1px solid " + C.goldDim, borderRadius: 10, padding: "14px 16px" } }
+        , React.createElement('div', { style: { fontSize: 15, fontWeight: 700, color: C.gold, marginBottom: 8 } }, "🎭 ", ev.titolo || ev.nome || "Concerto")
+        , React.createElement('div', { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, fontSize: 13 } }
+          , React.createElement('div', null, React.createElement('span', { style: lbl }, "Data"), React.createElement('div', { style: { fontWeight: 600 } }, fmtDate(ev.data), " · tutto il giorno"))
+          , ev.luogo && React.createElement('div', null, React.createElement('span', { style: lbl }, "Luogo"), React.createElement('div', { style: { fontWeight: 600 } }, ev.luogo))
+        )
+        , React.createElement('div', { style: { marginTop: 10, fontSize: 12, color: C.text, fontStyle: "italic" } }, "📝 ", fmConcertoGiornoNota(ev))
+      )
+      , React.createElement('div', null
+        , React.createElement('div', { style: { ...lbl, marginBottom: 5 } }, "Docenti convocati (tutti) · " + nomiDocenti.length)
+        , React.createElement('div', { style: { display: "flex", flexWrap: "wrap", gap: 5 } }
+          , nomiDocenti.length === 0 ? React.createElement('span', { style: { fontSize: 12, color: C.textDim, fontStyle: "italic" } }, "Nessun docente in anagrafica")
+            : nomiDocenti.map(n => React.createElement('span', { key: n, style: chip(C.tealBg, C.teal, C.tealBorder) }, "🎓 " + n))
+        )
+      )
+      , React.createElement('div', null
+        , React.createElement('div', { style: { ...lbl, marginBottom: 5 } }, "Partecipanti al concerto · " + part.length)
+        , React.createElement('div', { style: { display: "flex", flexWrap: "wrap", gap: 5 } }
+          , part.length === 0 ? React.createElement('span', { style: { fontSize: 12, color: C.textDim, fontStyle: "italic" } }, "Nessun partecipante")
+            : part.map(p => React.createElement('span', { key: p.key, style: chip(C.goldBg, C.gold, C.goldDim) }
+              , p.name
+              , !p.daConcerto && React.createElement('span', { title: "Aggiunto a mano solo a questo appuntamento", style: { fontSize: 9, opacity: 0.8 } }, "(aggiunto)")
+              , admin && React.createElement('button', { disabled: saving, onClick: () => rimuovi(p), title: "Togli dall'appuntamento",
+                  style: { border: "none", background: "none", color: C.red || "#f87171", cursor: "pointer", fontSize: 13, lineHeight: 1, padding: 0 } }, "×")
+            ))
+        )
+      )
+      , admin && React.createElement('div', { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } }
+        , React.createElement('select', { value: sel, onChange: e => setSel(e.target.value), disabled: saving,
+            style: { flex: "1 1 200px", fontSize: 13, padding: "7px 10px", borderRadius: 7, border: "1px solid " + C.border, background: C.bg, color: C.text, fontFamily: "'Open Sans',sans-serif" } }
+          , React.createElement('option', { value: "" }, "— aggiungi un allievo —")
+          , candidati.map(s => React.createElement('option', { key: s.id, value: s.id }, s.name || s.nome))
+        )
+        , React.createElement('button', { onClick: aggiungi, disabled: !sel || saving,
+            style: { padding: "7px 14px", borderRadius: 7, border: "1px solid " + C.goldDim, background: C.goldBg, color: C.gold, cursor: sel && !saving ? "pointer" : "default", fontSize: 12, fontWeight: 600, opacity: sel ? 1 : 0.5 } }, "+ Aggiungi")
+        , haCorrezioni && React.createElement('button', { onClick: () => salva({ aggiunti: [], esclusi: [] }), disabled: saving,
+            style: { padding: "7px 12px", borderRadius: 7, border: "1px solid " + C.border, background: C.bg, color: C.textMuted, cursor: "pointer", fontSize: 12 } }, "↺ Ripristina dal concerto")
+      )
+      , admin && React.createElement('div', { style: { fontSize: 11, color: C.textMuted } }
+        , "Le modifiche ai partecipanti valgono solo per questo appuntamento: il concerto non cambia. Per toglierli dai brani usa la scheda del concerto.")
+      , React.createElement('div', { style: { display: "flex", justifyContent: "flex-end", gap: 8 } }
+        , onApriConcerto && React.createElement('button', { onClick: onApriConcerto,
+            style: { padding: "8px 16px", borderRadius: 8, border: "1px solid " + C.goldDim, background: C.goldBg, color: C.gold, cursor: "pointer", fontSize: 12, fontWeight: 600 } }, "Apri scheda concerto")
+        , React.createElement('button', { onClick: onClose,
+            style: { padding: "8px 16px", borderRadius: 8, border: "1px solid " + C.border, background: C.bg, color: C.text, cursor: "pointer", fontSize: 12 } }, "Chiudi")
+      )
+    )
+  );
+};
+
+const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, courses:_propCoursesRaw, students:_propStudentsRaw, setStudents:propSetStudents, docenti:_propDocentiRaw, repertorio:propRepertorio, setRepertorio:propSetRepertorio, allegati:propAllegati, setAllegati:propSetAllegati, quickAction:qaCV, clearQuickAction:clearQaCV, userRuolo:propUserRuolo, appUser:_appUserCV, config:calConfig, onNavigate, onQuickAction, gruppi:propGruppiCal, iscrizioniAnno:propIscrizioniCal, concerti:propConcertiCal, setConcerti:propSetConcertiCal }) => {
   const isMobile = useIsMobile();
   const propCourses = _propCoursesRaw || [];
   const propStudents = _propStudentsRaw || [];
@@ -14564,6 +14649,20 @@ const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, course
       };
       return fmCollettiveInfoPerDocente(docMatch, lessons, propStudents, sua);
     }, [role, lessons, propStudents, propDocenti, _cvDocenteId, _cvNome]);
+    // [FM-CONCERTO-GIORNO] Appuntamento "tutto il giorno" di ogni concerto: tutti i docenti + solo i partecipanti al concerto.
+    // Ricostruito dai dati del concerto (mai in state.lessons → niente compensi, presenze, pacchetti, conflitti).
+    // Admin e docenti lo vedono sempre; l'allievo solo se partecipa al concerto. Con un filtro attivo non compare.
+    const _concertoGiornoLessons = useMemo(() => {
+      if (!(propConcertiCal || []).length) return [];
+      if (filterCorso.length || filterDocente.length || filterTipo.length) return [];
+      let ls = fmConcertoGiornoLezioni(propConcertiCal, propStudents, propDocenti);
+      if (role === "allievo") {
+        const mioNome = fmScalNorm(currentStudent || _cvNome);
+        ls = ls.filter(l => (l._concertoPart || []).some(p =>
+          (_cvAllievoId != null && p.id != null && String(p.id) === String(_cvAllievoId)) || (mioNome && fmScalNorm(p.name) === mioNome)));
+      }
+      return ls;
+    }, [propConcertiCal, propStudents, propDocenti, role, _cvAllievoId, _cvNome, currentStudent, filterCorso, filterDocente, filterTipo]);
     const lezioniVistaCalendario = useMemo(() => {
       let extra = _collInfoLessons;
       // [FM-COLL-CONVOCATI] collettive di altri docenti a cui il docente loggato è convocato: compaiono nel suo
@@ -14577,16 +14676,18 @@ const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, course
         if (filterDocente.length) conv = conv.filter(l => filterDocente.includes(String(l.teacher)));
         if (filterTipo.length)    conv = conv.filter(() => filterTipo.includes("collettivo"));
       }
+      if (_concertoGiornoLessons.length) conv = [...conv, ..._concertoGiornoLessons];   // [FM-CONCERTO-GIORNO]
       if (!extra.length && !conv.length) return visibleLessons;
       if (filterCorso.length)   extra = extra.filter(l => filterCorso.includes("c:" + String(l.courseId)));
       if (filterDocente.length) extra = extra.filter(l => filterDocente.includes(String(l.teacher)));
       if (filterTipo.length)    extra = extra.filter(() => filterTipo.includes("collettivo"));
       return (extra.length || conv.length) ? [...visibleLessons, ...conv, ...extra] : visibleLessons;
-    }, [visibleLessons, _collInfoLessons, filterCorso, filterDocente, filterTipo, lessons, role, _cvDocenteId, _cvNome]);
+    }, [visibleLessons, _collInfoLessons, _concertoGiornoLessons, filterCorso, filterDocente, filterTipo, lessons, role, _cvDocenteId, _cvNome]);
     const handleCollInfoHover = (l, rect) => setCollInfo(prev =>
       (prev && prev.pinned) ? prev : (l ? { lesson: l._collInfoSrc, miei: l._collInfoMiei, rect: rect, pinned: false } : null));
     const handleSelectCal = (l) => {
       if (l && l._isCollInfo) { setCollInfo({ lesson: l._collInfoSrc, miei: l._collInfoMiei, rect: null, pinned: true }); return; }
+      if (l && l._isConcertoGiorno) { setSelLesson(l); setModal("concertogiorno"); return; }   // [FM-CONCERTO-GIORNO]
       if (isSalaProve(l)) { setSelLesson(l); setModal("detailsala"); } else { setSelLesson(l); setModal("detail"); }
     };
   
@@ -15071,6 +15172,30 @@ const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, course
               })
           )
         )
+        , modal === "concertogiorno" && selLesson && selLesson._isConcertoGiorno && (() => {   // [FM-CONCERTO-GIORNO]
+          const conc = (propConcertiCal || []).find(c => String(c.id) === String(selLesson._concertoId));
+          if (!conc) return null;
+          const salvaGiornoPart = async (concertoId, nuovo) => {
+            const val = { aggiunti: nuovo.aggiunti || [], esclusi: nuovo.esclusi || [] };
+            try {
+              const sb = window.supabaseClient;
+              if (sb) {
+                const { error } = await sb.from('concerti').update({ giorno_partecipanti: val }).eq('id', concertoId);
+                if (error) {
+                  console.warn('[FM] giorno_partecipanti concerto error:', error.message);
+                  alert('⚠️ Partecipanti non salvati:\n' + error.message + (/giorno_partecipanti/i.test(error.message) ? '\n\nEsegui prima su Supabase la migrazione migrazione_giorno_partecipanti_concerti.sql' : ''));
+                  return;
+                }
+              }
+              if (propSetConcertiCal) propSetConcertiCal(p => p.map(x => String(x.id) === String(concertoId) ? { ...x, giornoPartecipanti: val, _hasGiornoPart: true } : x));
+            } catch (e) { console.warn('[FM] salvaGiornoPart exception:', e && e.message); }
+          };
+          return React.createElement(ConcertoGiornoModal, {
+            concerto: conc, students: propStudents, docenti: propDocenti, role: role,
+            onClose: closeModal, onSalva: salvaGiornoPart,
+            onApriConcerto: onNavigate && onQuickAction ? () => { const id = conc.id; closeModal(); onQuickAction('openConcerto:' + id); onNavigate('concerti'); } : null,
+          });
+        })()
         , modal === "detailsala" && selLesson && (() => {
           // _original è il record prenotazione_sala; se manca, ricostruiamo dai campi del selLesson
           const orig = selLesson._original || {

@@ -300,6 +300,8 @@
       difficulty: r.difficolta || r.difficulty || '',
     };
   }
+  // [FM-CONCERTO-GIORNO] true se l'admin ha corretto i partecipanti dell'appuntamento "tutto il giorno" del concerto
+  function fmHaGiornoPart(g) { return !!g && ((g.aggiunti || []).length > 0 || (g.esclusi || []).length > 0); }
   function adaptConcerto(r, partecipantiMap) {
     const pj = (v, f) => { if(!v) return f; if(Array.isArray(v)) return v; if(typeof v==='object') return v; try { return JSON.parse(v); } catch(e) { return f; } };
     // Partecipanti: fonte di verità = tabella concerti_partecipanti (relazionale)
@@ -325,6 +327,10 @@
       // [FM-PROVE] prove del concerto (colonna jsonb `prove`); _hasProve = la colonna esiste sul DB
       prove: pj(r.prove, []),
       _hasProve: Object.prototype.hasOwnProperty.call(r, 'prove'),
+      // [FM-CONCERTO-GIORNO] correzioni dell'admin ai partecipanti dell'appuntamento "tutto il giorno" del concerto
+      // ({ aggiunti:[{id,name}], esclusi:[chiave] }); _hasGiornoPart = la colonna esiste sul DB
+      giornoPartecipanti: (() => { const v = pj(r.giorno_partecipanti, {}); return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {}; })(),
+      _hasGiornoPart: Object.prototype.hasOwnProperty.call(r, 'giorno_partecipanti'),
       partecipanti: (partecipantiDaTabella && partecipantiDaTabella.length>0) ? partecipantiDaTabella : pj(r.partecipanti, []),
       prenotazioni: pj(r.prenotazioni, []),
     };
@@ -573,6 +579,8 @@
         ...((c._hasListaBrani || (c.listaBrani || []).length) ? { lista_brani: c.listaBrani || [] } : {}),
         // [FM-PROVE] come lista_brani: inviata solo se la colonna esiste o se ci sono prove
         ...((c._hasProve || (c.prove || []).length) ? { prove: c.prove || [] } : {}),
+        // [FM-CONCERTO-GIORNO] inviata solo se la colonna esiste (migrazione eseguita) o se ci sono correzioni
+        ...((c._hasGiornoPart || fmHaGiornoPart(c.giornoPartecipanti)) ? { giorno_partecipanti: c.giornoPartecipanti || {} } : {}),
       };
     },
     prenotazioni_sala(p) {

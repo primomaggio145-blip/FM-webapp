@@ -2271,6 +2271,53 @@ const derivePartecipanti = (evento, studentsList) => {
   return Object.values(map).map(({strumenti, ...p}) => ({...p, brani: Array.from(p.brani), ...(strumenti && strumenti.size ? {strumenti: Array.from(strumenti)} : {})}));
 };
 
+// ─── [FM-CONCERTO-GIORNO] Appuntamento "tutto il giorno" del concerto nel calendario ──────────────────────────
+// Non è una riga della tabella lezioni: si ricostruisce dai dati del concerto a ogni disegno del calendario.
+// Per questo esiste subito per ogni concerto (anche quelli già creati), resta sempre allineato alla scheda
+// (partecipanti, repertorio, orario, luogo) e non può toccare compensi, presenze, pacchetti o conflitti d'orario.
+// Docenti: TUTTI. Allievi: SOLO i partecipanti al concerto (derivePartecipanti) ± le correzioni dell'admin,
+// salvate in evento.giornoPartecipanti = { aggiunti:[{id,name}], esclusi:[chiave] } (colonna concerti.giorno_partecipanti).
+const fmGiornoKey = (id, nome) => (id != null && id !== '') ? 'id:' + id : 'n:' + fmScalNorm(nome);
+const fmConcertoGiornoNota = evento => 'inizio ore ' + (String((evento && evento.ora) || '').slice(0, 5) || 'da definire') + '; sound-check 1h prima dell’inizio';
+const fmConcertoGiornoPartecipanti = (evento, students) => {
+  const ov = (evento && evento.giornoPartecipanti) || {};
+  const esclusi = new Set((ov.esclusi || []).map(String));
+  const stuList = students || [];
+  const out = [], visti = new Set();
+  const push = (id, nome, daConcerto) => {
+    const nm = String(nome || '').trim();
+    if (!nm && (id == null || id === '')) return;
+    const k = fmGiornoKey(id, nm);
+    if (visti.has(k)) return;
+    visti.add(k);
+    const stu = (id != null && id !== '') ? stuList.find(s => String(s.id) === String(id))
+      : stuList.find(s => fmScalNorm(s.name || s.nome) === fmScalNorm(nm));
+    out.push({ key: k, id: (id != null && id !== '') ? id : (stu ? stu.id : null), name: nm || (stu && (stu.name || stu.nome)) || '',
+      instrument: (stu && (stu.instrument || stu.corso)) || '', level: (stu && stu.level) || '', daConcerto });
+  };
+  derivePartecipanti(evento || {}, stuList).forEach(p => { if (!esclusi.has(fmGiornoKey(p.studentId, p.studentName))) push(p.studentId, p.studentName, true); });
+  (ov.aggiunti || []).forEach(a => { if (a) push(a.id, a.name, false); });
+  return out.sort((a, b) => a.name.localeCompare(b.name, 'it'));
+};
+// Lezioni "virtuali" (forma di una collettiva, così tutte le viste del calendario le disegnano già bene).
+// Il calendario le aggiunge SOLO alla lista di visualizzazione, mai a state.lessons.
+const fmConcertoGiornoLezioni = (concerti, students, docenti) => {
+  const docList = docenti || [];
+  return (concerti || []).filter(ev => ev && ev.id != null && ev.data && !/annull|cancell/i.test(String(ev.stato || ''))).map(ev => {
+    const part = fmConcertoGiornoPartecipanti(ev, students);
+    const nota = fmConcertoGiornoNota(ev);
+    const titolo = ev.titolo || ev.nome || 'Concerto';
+    return {
+      id: 'concerto_' + ev.id, _isConcertoGiorno: true, _concertoId: ev.id, _concertoPart: part,
+      tipo: 'collettivo', type: 'collettivo', date: String(ev.data).slice(0, 10), hour: '08:00', durata: 840,   // 08:00–22:00 = tutta la griglia
+      etichetta: '🎭 ' + titolo, courseName: '🎭 ' + titolo, courseId: null, student: titolo, instrument: 'Vari',
+      teacher: 'Tutti i docenti', teacherId: null, docentiConvocati: docList.map(d => String(d.id)),
+      students: part.map(p => ({ id: p.id != null ? p.id : p.key, name: p.name, instrument: p.instrument, level: p.level, attendance: '' })),
+      room: ev.luogo || '', topic: nota, notes: nota, exercises: '', recurrence: 'Nessuna', attendance: '', repertorioIds: [],
+    };
+  });
+};
+
 // [FM-DOCENTI-VISTA] Elenco per le schede Partecipanti e Report: allievi (come derivePartecipanti) + docenti convocati
 // (esecutori nel programma/scaletta come docente, oppure convocati alle prove). Un docente che è anche allievo compare
 // UNA volta sola, con il badge docente. Solo per la visualizzazione: la sincronizzazione su DB resta quella degli allievi.
