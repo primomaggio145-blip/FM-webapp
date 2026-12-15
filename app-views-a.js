@@ -1916,8 +1916,7 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
         const str = scelto ? [scelto] : (isDoc ? bandStrumenti(n, s.ruoli) : bandStrumenti(n, s.ruoli).slice(0,1));
         (isDoc ? doc : part).push(esc(n) + (str.length ? ' – ' + esc(str.join(' / ')) : ''));
       });
-      const ton = tonalitaVoce(s, i);   // [FM-TONALITA-SCALETTA] TITOLO | TONALITÀ VERSIONE
-      return '<tr><td class="n">'+(i+1)+'</td><td class="t">'+esc(s.brano)+(ton ? ' | '+esc(ton) : '')+'</td><td>'+part.join('<br>')+'</td><td>'+doc.join('<br>')+'</td><td>'+nota+'</td></tr>';
+      return '<tr><td class="n">'+(i+1)+'</td><td class="t">'+esc(s.brano)+'</td><td>'+part.join('<br>')+'</td><td>'+doc.join('<br>')+'</td><td>'+nota+'</td></tr>';
     }).join('');
     const dataStr = evento.data ? new Date(evento.data+'T00:00:00').toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'}) : '';
     w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Scaletta presentatore – '+esc(evento.titolo)+'</title>'
