@@ -1703,6 +1703,55 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
   // [FM-ESECUTORE-RUOLO] voci con ruoli/strumenti ricavati dal programma: servono solo per mostrare e calcolare, non si salvano
   const itemsR = React.useMemo(() => fmScalArricchita(items, evento.programma), [items, evento.programma]);
 
+  // [FM-TONALITA-SCALETTA] Tonalità della versione di ogni brano. Di base è quella della versione scelta per questo
+  // evento (programma[].versioneIdx → brano.versioni[].tonalita); si può correggere a mano e allora si salva nella
+  // voce di scaletta (item.tonalita). Se il valore a mano coincide con quello automatico non si salva nulla.
+  const abbProg = React.useMemo(() => fmAbbinaScaletta(items, evento.programma), [items, evento.programma]);
+  const branoDiVoce = (it, p) => {
+    if (!it || it.tipo === 'intervento') return null;
+    const perId = p && p.branoId != null ? cat.find(b => String(b.id) === String(p.branoId)) : null;
+    if (perId) return perId;
+    const t = fmScalNorm(it.brano);
+    if (!t) return null;
+    return cat.find(b => fmScalNorm(b.title) === t)
+      || cat.find(b => fmScalNorm((b.title||'')+(b.composer ? ' – '+b.composer : '')) === t) || null;
+  };
+  const tonalitaAuto = (it, idx) => {
+    const p = abbProg[idx] || null;
+    const b = branoDiVoce(it, p);
+    const vs = (b && b.versioni) || [];
+    if (vs.length === 0) return '';
+    if (p) { const n = parseInt(p.versioneIdx, 10); return String((vs[(!isNaN(n) && vs[n]) ? n : 0] || {}).tonalita || '').trim(); }
+    return vs.length === 1 ? String(vs[0].tonalita || '').trim() : '';   // senza voce di programma: solo se non c'è ambiguità
+  };
+  const tonalitaVoce = (it, idx) => (!it || it.tipo === 'intervento') ? ''
+    : (typeof it.tonalita === 'string' ? it.tonalita.trim() : tonalitaAuto(it, idx));
+  // Suggerimenti per la modifica: le tonalità di tutte le versioni del brano
+  const tonalitaOpzioni = (it, idx) => {
+    const b = branoDiVoce(it, abbProg[idx] || null);
+    const out = [], visti = new Set();
+    ((b && b.versioni) || []).forEach(v => {
+      const t = String((v && v.tonalita) || '').trim();
+      if (t && !visti.has(t)) { visti.add(t); out.push({ t, label: (v.strumento || b.strumento || '') }); }
+    });
+    return out;
+  };
+  const [editingTonIdx, setEditingTonIdx] = React.useState(null);
+  const [tonTemp, setTonTemp] = React.useState('');
+  const setTonalitaVoce = (idx, valore) => {
+    const v = String(valore == null ? '' : valore).trim();
+    const auto = tonalitaAuto(items[idx], idx);
+    let cambiato = false;
+    const newItems = items.map((it, i) => {
+      if (i !== idx || !it) return it;
+      const out = { ...it };
+      if (v === auto || (v === '' && !auto)) delete out.tonalita; else out.tonalita = v;
+      if (out.tonalita !== it.tonalita) cambiato = true;
+      return out;
+    });
+    if (cambiato) save(newItems);
+  };
+
   const [showAdd, setShowAdd] = React.useState(false);
   const [addTipo, setAddTipo] = React.useState('brano');   // [FM-INTERVENTO] 'brano' | 'intervento'
   const [addText, setAddText] = React.useState('');
@@ -1820,8 +1869,10 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     const rows = itemsR.map((s,i) => {
       const perf = s.performer ? (s.tipo === 'intervento' ? '<div style="font-size:11px;margin-top:2px">Interviene: '+bandEsc(s.performer)+'</div>' : buildBranoTableHtml(s.performer, s.corsi, s.ruoli)) : '';
       const nota = s.note ? '<div style="font-size:10px;color:#b8860b;margin-top:2px;font-style:italic">📝 '+bandEsc(s.note).replace(/\n/g,' · ')+'</div>' : '';
+      const ton = tonalitaVoce(s, i);   // [FM-TONALITA-SCALETTA] TITOLO | TONALITÀ VERSIONE
       return '<tr><td style="width:26px;text-align:center;font-weight:700;color:#1a4fa0;font-size:14px;padding:5px 3px">'+(i+1)+'</td>'
-        +'<td style="padding:5px 4px"><div style="font-size:13.5px;font-weight:600;line-height:1.25">'+(s.tipo==='intervento'?'🎤 ':'')+bandEsc(s.brano)+'</div>'+perf+nota+'</td></tr>';
+        +'<td style="padding:5px 4px"><div style="font-size:13.5px;font-weight:600;line-height:1.25">'+(s.tipo==='intervento'?'🎤 ':'')+bandEsc(s.brano)
+        +(ton ? ' <span style="font-weight:600;color:#1a4fa0">| '+bandEsc(ton)+'</span>' : '')+'</div>'+perf+nota+'</td></tr>';
     }).join('');
     const dataStr = evento.data ? new Date(evento.data+'T00:00:00').toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'}) : '';
     w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Programma – '+evento.titolo+'</title>'
@@ -1865,7 +1916,8 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
         const str = scelto ? [scelto] : (isDoc ? bandStrumenti(n, s.ruoli) : bandStrumenti(n, s.ruoli).slice(0,1));
         (isDoc ? doc : part).push(esc(n) + (str.length ? ' – ' + esc(str.join(' / ')) : ''));
       });
-      return '<tr><td class="n">'+(i+1)+'</td><td class="t">'+esc(s.brano)+'</td><td>'+part.join('<br>')+'</td><td>'+doc.join('<br>')+'</td><td>'+nota+'</td></tr>';
+      const ton = tonalitaVoce(s, i);   // [FM-TONALITA-SCALETTA] TITOLO | TONALITÀ VERSIONE
+      return '<tr><td class="n">'+(i+1)+'</td><td class="t">'+esc(s.brano)+(ton ? ' | '+esc(ton) : '')+'</td><td>'+part.join('<br>')+'</td><td>'+doc.join('<br>')+'</td><td>'+nota+'</td></tr>';
     }).join('');
     const dataStr = evento.data ? new Date(evento.data+'T00:00:00').toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'}) : '';
     w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Scaletta presentatore – '+esc(evento.titolo)+'</title>'
@@ -1999,7 +2051,7 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
       items.map(function(item, idx) {
         var _isOver = dragIdx !== null && overIdx === idx && dragIdx !== idx;
         return React.createElement('div', {key:item.vid || (String(idx)+item.brano),
-          draggable: !readOnly && editingNoteIdx !== idx,
+          draggable: !readOnly && editingNoteIdx !== idx && editingTonIdx !== idx,
           onDragStart: function(e){
             setDragIdx(idx);
             e.dataTransfer.effectAllowed = 'move';
@@ -2080,6 +2132,42 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
                       altri.length > 0 && React.createElement('optgroup', {label:'Altro strumento'},
                         altri.map(function(o){ return React.createElement('option', {key:'x'+o, value:o}, o); }))));
                 }));
+            })(),
+            /* [FM-TONALITA-SCALETTA] tonalità della versione: compare in stampa accanto al titolo (TITOLO | TONALITÀ) */
+            item.tipo!=='intervento' && (function(){
+              var ton = tonalitaVoce(item, idx);
+              var auto = tonalitaAuto(item, idx);
+              var manuale = typeof item.tonalita === 'string';
+              if (readOnly) return ton ? React.createElement('div', {style:{fontSize:11,color:C.gold,marginTop:3}}, '🎼 Tonalità: '+ton) : null;
+              if (editingTonIdx === idx) {
+                var opz = tonalitaOpzioni(item, idx);
+                var listId = 'scaletta-ton-list-'+idx;
+                var chiudi = function(){ setEditingTonIdx(null); };
+                return React.createElement('div', {style:{marginTop:4,display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}},
+                  React.createElement('span', {style:{fontSize:11,color:C.textMuted}}, '🎼 Tonalità:'),
+                  React.createElement('input', {
+                    autoFocus: true, value: tonTemp, list: listId,
+                    onChange: function(e){ setTonTemp(e.target.value); },
+                    onBlur: function(){ setTonalitaVoce(idx, tonTemp); chiudi(); },
+                    onKeyDown: function(e){ if(e.key==='Enter'){ setTonalitaVoce(idx, tonTemp); chiudi(); } if(e.key==='Escape'){ chiudi(); } },
+                    placeholder: auto || 'Es. Do maggiore',
+                    style:{width:150,fontSize:11,padding:'3px 7px',borderRadius:5,border:'1px solid '+C.goldDim,background:C.bg,color:C.text,fontFamily:"'Open Sans',sans-serif"}
+                  }),
+                  React.createElement('datalist', {id:listId},
+                    opz.map(function(o){ return React.createElement('option', {key:o.t, value:o.t}, o.label); })));
+              }
+              return React.createElement('div', {style:{marginTop:3,display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}},
+                React.createElement('span', {
+                  onClick: function(){ setEditingTonIdx(idx); setTonTemp(ton); },
+                  title: 'Tonalità stampata accanto al titolo — clicca per modificarla',
+                  style:{fontSize:11,cursor:'pointer',color:ton?C.gold:C.textDim,fontStyle:ton?'normal':'italic'}
+                }, ton ? ('🎼 Tonalità: '+ton) : '🎼 Aggiungi tonalità...'),
+                ton && !manuale && React.createElement('span', {style:{fontSize:10,color:C.textDim}}, '(dalla versione del brano)'),
+                manuale && React.createElement('button', {
+                  onClick: function(e){ e.preventDefault(); e.stopPropagation(); save(items.map(function(it,i){ if(i!==idx) return it; var o = Object.assign({}, it); delete o.tonalita; return o; })); },
+                  title: auto ? ('Torna alla tonalità della versione ('+auto+')') : 'Rimuovi la tonalità impostata a mano',
+                  style:{fontSize:10,padding:'0 5px',borderRadius:4,border:'1px solid '+C.border,background:C.bg,color:C.textMuted,cursor:'pointer'}
+                }, '↺ automatica'));
             })(),
             /* Nota: editabile inline al click, altrimenti mostrata come testo */
             readOnly ? (item.note ? React.createElement('div', {style:{fontSize:11,color:C.gold,marginTop:3,whiteSpace:'pre-wrap'}}, item.note) : null)
