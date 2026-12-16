@@ -1940,8 +1940,9 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
   };
 
   // [FM-SCALETTA-CSV] Esporta la scaletta: DATA | TITOLO CONCERTO | PARTECIPANTI | BRANO | NOTE (una riga per voce, nell'ordine di scaletta)
-  // Separatore ";" + BOM per Excel; csvEscape è quella condivisa di app-root.js.
+  // Separatore ";" + BOM per Excel. L'escape è locale: csvEscape di app-root.js è chiusa nella sua IIFE, non è globale.
   const handleExportCsv = () => {
+    const cella = v => { const t = String(v == null ? '' : v); return /[",;\r\n]/.test(t) ? '"' + t.replace(/"/g,'""') + '"' : t; };
     const d = String(evento.data||'').slice(0,10).split('-');
     const dataStr = d.length === 3 ? d[2]+'/'+d[1]+'/'+d[0] : '';
     const header = ['DATA','TITOLO CONCERTO','PARTECIPANTI','BRANO','NOTE'];
@@ -1951,7 +1952,7 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
       fmSplitPerformer(s.performer).join(', '),
       (s.tipo === 'intervento' ? 'INTERVENTO: ' : '') + (s.brano||''),
       s.note || ''
-    ].map(csvEscape).join(';'));
+    ].map(cella).join(';'));
     const csv = '\uFEFF' + [header.join(';'), ...righe].join('\r\n');
     const slug = String(evento.titolo || evento.nome || 'concerto').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
       .toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'') || 'concerto';
