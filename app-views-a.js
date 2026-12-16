@@ -2279,6 +2279,21 @@ const derivePartecipanti = (evento, studentsList) => {
 // salvate in evento.giornoPartecipanti = { aggiunti:[{id,name}], esclusi:[chiave] } (colonna concerti.giorno_partecipanti).
 const fmGiornoKey = (id, nome) => (id != null && id !== '') ? 'id:' + id : 'n:' + fmScalNorm(nome);
 const fmConcertoGiornoNota = evento => 'inizio ore ' + (String((evento && evento.ora) || '').slice(0, 5) || 'da definire') + '; sound-check 1h prima dell’inizio';
+// [FM-CONCERTO-GIORNO-UNIVOCI] Ogni allievo compare UNA sola volta anche se suona in più brani o se le fonti
+// (programma, scaletta, elenco, aggiunte manuali) lo indicano una volta con l'id e una con il solo nome (o con
+// maiuscole/spazi diversi): ogni voce viene prima ricondotta al record allievo (per id, altrimenti per nome normalizzato).
+const fmGiornoChiavi = (id, nome, stuList) => {
+  const nm = fmScalNorm(nome);
+  const stu = (id != null && id !== '') ? (stuList || []).find(s => String(s.id) === String(id))
+    : (nm ? (stuList || []).find(s => fmScalNorm(s.name || s.nome) === nm) : null);
+  const rid = (id != null && id !== '') ? id : (stu ? stu.id : null);
+  const nomeN = nm || (stu ? fmScalNorm(stu.name || stu.nome) : '');
+  const keys = [];
+  if (rid != null && rid !== '') keys.push('id:' + rid);
+  if (nomeN) keys.push('n:' + nomeN);
+  if (stu) { const sn = fmScalNorm(stu.name || stu.nome); if (sn && !keys.includes('n:' + sn)) keys.push('n:' + sn); }
+  return { stu, id: rid, keys, key: keys[0] || '' };
+};
 const fmConcertoGiornoPartecipanti = (evento, students) => {
   const ov = (evento && evento.giornoPartecipanti) || {};
   const esclusi = new Set((ov.esclusi || []).map(String));
@@ -2287,15 +2302,17 @@ const fmConcertoGiornoPartecipanti = (evento, students) => {
   const push = (id, nome, daConcerto) => {
     const nm = String(nome || '').trim();
     if (!nm && (id == null || id === '')) return;
-    const k = fmGiornoKey(id, nm);
-    if (visti.has(k)) return;
-    visti.add(k);
-    const stu = (id != null && id !== '') ? stuList.find(s => String(s.id) === String(id))
-      : stuList.find(s => fmScalNorm(s.name || s.nome) === fmScalNorm(nm));
-    out.push({ key: k, id: (id != null && id !== '') ? id : (stu ? stu.id : null), name: nm || (stu && (stu.name || stu.nome)) || '',
-      instrument: (stu && (stu.instrument || stu.corso)) || '', level: (stu && stu.level) || '', daConcerto });
+    const r = fmGiornoChiavi(id, nm, stuList);
+    if (!r.keys.length) return;
+    if (r.keys.some(k => visti.has(k))) return;
+    r.keys.forEach(k => visti.add(k));
+    out.push({ key: r.key, keys: r.keys, id: r.id != null ? r.id : null, name: nm || (r.stu && (r.stu.name || r.stu.nome)) || '',
+      instrument: (r.stu && (r.stu.instrument || r.stu.corso)) || '', level: (r.stu && r.stu.level) || '', daConcerto });
   };
-  derivePartecipanti(evento || {}, stuList).forEach(p => { if (!esclusi.has(fmGiornoKey(p.studentId, p.studentName))) push(p.studentId, p.studentName, true); });
+  derivePartecipanti(evento || {}, stuList).forEach(p => {
+    const r = fmGiornoChiavi(p.studentId, p.studentName, stuList);
+    if (!r.keys.some(k => esclusi.has(k))) push(p.studentId, p.studentName, true);
+  });
   (ov.aggiunti || []).forEach(a => { if (a) push(a.id, a.name, false); });
   return out.sort((a, b) => a.name.localeCompare(b.name, 'it'));
 };

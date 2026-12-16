@@ -13209,25 +13209,32 @@ const ConcertoGiornoModal = ({ concerto, students, docenti, role, onClose, onSal
   const haCorrezioni = (ov.aggiunti || []).length > 0 || (ov.esclusi || []).length > 0;
   const salva = async (nuovo) => { setSaving(true); try { await onSalva(ev.id, nuovo); } finally { setSaving(false); } };
   const rimuovi = (p) => salva({
-    aggiunti: (ov.aggiunti || []).filter(a => fmGiornoKey(a.id, a.name) !== p.key),
+    aggiunti: (ov.aggiunti || []).filter(a => !fmGiornoChiavi(a.id, a.name, students).keys.some(k => (p.keys || [p.key]).includes(k))),
     esclusi: p.daConcerto ? [...new Set([...(ov.esclusi || []).map(String), p.key])] : (ov.esclusi || []).map(String),
   });
   const aggiungi = () => {
     const stu = (students || []).find(s => String(s.id) === String(sel));
     if (!stu) return;
-    const k = fmGiornoKey(stu.id, stu.name || stu.nome);
+    const ks = fmGiornoChiavi(stu.id, stu.name || stu.nome, students).keys;
     const esclusi = (ov.esclusi || []).map(String);
     setSel("");
-    if (esclusi.includes(k)) salva({ aggiunti: ov.aggiunti || [], esclusi: esclusi.filter(x => x !== k) });
+    if (esclusi.some(x => ks.includes(x))) salva({ aggiunti: ov.aggiunti || [], esclusi: esclusi.filter(x => !ks.includes(x)) });
     else salva({ aggiunti: [...(ov.aggiunti || []), { id: stu.id, name: stu.name || stu.nome }], esclusi });
   };
   const lbl = { color: C.textMuted, fontSize: 11 };
   const chip = (bg, col, bor) => ({ display: "inline-flex", alignItems: "center", gap: 5, padding: "2px 9px", borderRadius: 12, fontSize: 11, background: bg, color: col, border: "1px solid " + bor });
-  return React.createElement(Modal, { title: "Concerto — appuntamento del giorno", onClose: onClose }
-    , React.createElement('div', { style: { padding: "8px 0", display: "flex", flexDirection: "column", gap: 14 } }
+  // Pulsanti nel footer del Modal (come il modale lezione): in PWA/mobile restano sopra la barra di navigazione
+  const footerBtns = React.createElement('div', { style: { padding: "14px 22px", display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" } }
+    , onApriConcerto && React.createElement('button', { onClick: onApriConcerto,
+        style: { padding: "8px 16px", borderRadius: 8, border: "1px solid " + C.goldDim, background: C.goldBg, color: C.gold, cursor: "pointer", fontSize: 12, fontWeight: 600 } }, "Apri scheda concerto")
+    , React.createElement('button', { onClick: onClose,
+        style: { padding: "8px 16px", borderRadius: 8, border: "1px solid " + C.border, background: C.bg, color: C.text, cursor: "pointer", fontSize: 12 } }, "Chiudi")
+  );
+  return React.createElement(Modal, { title: "Concerto — appuntamento del giorno", onClose: onClose, footer: footerBtns }
+    , React.createElement('div', { style: { padding: 22, display: "flex", flexDirection: "column", gap: 14 } }
       , React.createElement('div', { style: { background: C.goldBg, border: "1px solid " + C.goldDim, borderRadius: 10, padding: "14px 16px" } }
         , React.createElement('div', { style: { fontSize: 15, fontWeight: 700, color: C.gold, marginBottom: 8 } }, "🎭 ", ev.titolo || ev.nome || "Concerto")
-        , React.createElement('div', { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, fontSize: 13 } }
+        , React.createElement('div', { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 8, fontSize: 13 } }
           , React.createElement('div', null, React.createElement('span', { style: lbl }, "Data"), React.createElement('div', { style: { fontWeight: 600 } }, fmtDate(ev.data), " · tutto il giorno"))
           , ev.luogo && React.createElement('div', null, React.createElement('span', { style: lbl }, "Luogo"), React.createElement('div', { style: { fontWeight: 600 } }, ev.luogo))
         )
@@ -13265,12 +13272,6 @@ const ConcertoGiornoModal = ({ concerto, students, docenti, role, onClose, onSal
       )
       , admin && React.createElement('div', { style: { fontSize: 11, color: C.textMuted } }
         , "Le modifiche ai partecipanti valgono solo per questo appuntamento: il concerto non cambia. Per toglierli dai brani usa la scheda del concerto.")
-      , React.createElement('div', { style: { display: "flex", justifyContent: "flex-end", gap: 8 } }
-        , onApriConcerto && React.createElement('button', { onClick: onApriConcerto,
-            style: { padding: "8px 16px", borderRadius: 8, border: "1px solid " + C.goldDim, background: C.goldBg, color: C.gold, cursor: "pointer", fontSize: 12, fontWeight: 600 } }, "Apri scheda concerto")
-        , React.createElement('button', { onClick: onClose,
-            style: { padding: "8px 16px", borderRadius: 8, border: "1px solid " + C.border, background: C.bg, color: C.text, cursor: "pointer", fontSize: 12 } }, "Chiudi")
-      )
     )
   );
 };
