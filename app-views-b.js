@@ -1903,6 +1903,8 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
                       , React.createElement('span', { style: {fontSize:13,fontWeight:500}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 10467}}, l.student)
                       , l.__prova && React.createElement('span', { style: {fontSize:10,background:`${C.gold}20`,color:C.gold,
                           border:`1px solid ${C.gold}50`,borderRadius:4,padding:"1px 6px",letterSpacing:"0.05em",fontWeight:700}}, "PROVA")
+                      , !l.__prova && !fmIsProvaConcerto(l) && fmConvocatiIds(l).includes(String(selected.id)) && !matchTeacher(selected, l.teacher) && React.createElement('span', { style: {fontSize:10,background:`${C.teal}18`,color:C.teal,
+                          border:`1px solid ${C.teal}50`,borderRadius:4,padding:"1px 6px",letterSpacing:"0.05em",fontWeight:700}}, "CONVOCATO")   /* [FM-CONVOCATI-COMPENSO] */
                       , !l.__prova && fmIsProvaConcerto(l) && React.createElement('span', { style: {fontSize:10,background:`${C.purple}18`,color:C.purple,
                           border:`1px solid ${C.purple}50`,borderRadius:4,padding:"1px 6px",letterSpacing:"0.05em",fontWeight:700}}, "PROVE CONCERTO")   /* [FM-PROVE-COMPENSO] */
                     )

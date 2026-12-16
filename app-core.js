@@ -42,10 +42,15 @@ function fmDocenteConvocato(l, docenteId, nome) {
 // Sono pagate a TUTTI i docenti coinvolti (principale + convocati) con la voce "PROVE CONCERTO":
 // 1 lezione = 1 tariffa del docente (come le altre lezioni), purché la presenza sia segnata (isLezionePagabile).
 const fmIsProvaConcerto = (l) => !!(l && l.provaConcertoId);
+// [FM-CONVOCATI-COMPENSO] Un docente CONVOCATO a una lezione (qualunque lezione, non solo le prove del concerto) è pagato come
+// per una lezione propria: 1 lezione = 1 tariffa oraria del docente, con le stesse regole di presenza. Il nome della funzione resta
+// per compatibilità con i punti d'uso: vale per i convocati di ogni lezione; il teacherId conta solo per le PROVE CONCERTO
+// (per le altre lezioni il docente principale si riconosce già dal nome, come sempre).
 const fmProvaConcertoDelDocente = (l, docenteId) => {
-  if (!fmIsProvaConcerto(l) || docenteId == null || docenteId === '') return false;
+  if (!l || docenteId == null || docenteId === '') return false;
   const id = String(docenteId);
-  return String(l.teacherId == null ? '' : l.teacherId) === id || fmConvocatiIds(l).includes(id);
+  if (fmConvocatiIds(l).includes(id)) return true;
+  return fmIsProvaConcerto(l) && String(l.teacherId == null ? '' : l.teacherId) === id;
 };
 
 // ─── COLORE ACCENTO PERSONALIZZABILE ───────────────────────────────────────────
