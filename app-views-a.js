@@ -1939,6 +1939,29 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
     w.document.close();
   };
 
+  // [FM-SCALETTA-CSV] Esporta la scaletta: DATA | TITOLO CONCERTO | PARTECIPANTI | BRANO | NOTE (una riga per voce, nell'ordine di scaletta)
+  // Separatore ";" + BOM per Excel; csvEscape è quella condivisa di app-root.js.
+  const handleExportCsv = () => {
+    const d = String(evento.data||'').slice(0,10).split('-');
+    const dataStr = d.length === 3 ? d[2]+'/'+d[1]+'/'+d[0] : '';
+    const header = ['DATA','TITOLO CONCERTO','PARTECIPANTI','BRANO','NOTE'];
+    const righe = items.map(s => [
+      dataStr,
+      evento.titolo || evento.nome || '',
+      fmSplitPerformer(s.performer).join(', '),
+      (s.tipo === 'intervento' ? 'INTERVENTO: ' : '') + (s.brano||''),
+      s.note || ''
+    ].map(csvEscape).join(';'));
+    const csv = '\uFEFF' + [header.join(';'), ...righe].join('\r\n');
+    const slug = String(evento.titolo || evento.nome || 'concerto').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+      .toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'') || 'concerto';
+    const url = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8'}));
+    const a = document.createElement('a');
+    a.href = url; a.download = 'scaletta-' + slug + '.csv';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
   const btnStyle = (extra) => Object.assign({
     display:'flex',alignItems:'center',justifyContent:'center',
     borderRadius:6,border:'1px solid '+C.border,
@@ -1967,6 +1990,11 @@ const ScalettaTab = ({ evento, onUpdate, brani: braniCatalog, students: students
           style:{fontSize:12,padding:'6px 12px',borderRadius:7,
             border:'1px solid '+C.goldDim,background:C.goldBg,color:C.gold,cursor:'pointer'}},
           (showAdd && addTipo==='intervento') ? '✕ Annulla' : '+ Aggiungi intervento'
+        ),
+        items.length > 0 && React.createElement('button', {onClick:handleExportCsv,   /* [FM-SCALETTA-CSV] */
+          style:{display:'flex',alignItems:'center',gap:5,fontSize:12,padding:'6px 12px',
+            borderRadius:7,border:'1px solid '+C.border,background:C.bg,color:C.text,cursor:'pointer'}},
+          '⬇ Esporta CSV'
         ),
         items.length > 0 && React.createElement('button', {onClick:handlePrintPresentatore,   /* [FM-PRESENTATORE] */
           style:{display:'flex',alignItems:'center',gap:5,fontSize:12,padding:'6px 12px',
