@@ -2904,7 +2904,7 @@ const REMINDER_TYPES = [
   { id:'pagamento',   label:'Pagamento mensile',   icon:'euro',     dest:'Allievo', scheduleDefault:'09:00', cronDefault:'0 9 1 * *', desc:'Promemoria quota mensile non ancora pagata'       },
   { id:'recupero',    label:'Recuperi in scadenza',icon:'clock',    dest:'Allievo', scheduleDefault:'09:00', cronDefault:'0 9 * * *', desc:'Avviso recupero che scade entro 3 giorni'         },
   { id:'compleanno',  label:'Compleanno allievo',  icon:'star2',    dest:'Allievo', scheduleDefault:'08:00', cronDefault:'0 8 * * *', desc:'Auguri di compleanno (testo diverso per minorenni)' },
-  { id:'concerto',    label:'Concerto (giorno stesso)', icon:'music', dest:'Allievo', scheduleDefault:'09:00', cronDefault:'0 9 * * *', desc:'La mattina del concerto: messaggio ai soli partecipanti (una volta per allievo)' },
+  { id:'concerto',    label:'Concerto (giorno stesso)', icon:'music', dest:'Allievo', scheduleDefault:'09:00', cronDefault:'0 9 * * *', desc:'La mattina del concerto: messaggio ai partecipanti e a tutti i docenti (una volta per numero)' },
 ];
 
 const GIORNI_SETTIMANA = [

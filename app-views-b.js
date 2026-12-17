@@ -4185,7 +4185,7 @@ const MediaWhatsApp = ({ path, tipo, nome, mio }) => {
 // compaiono anche in Messaggi come messaggi inviati, nella conversazione del destinatario.
 const FM_REMINDER_WA_LABEL = {
   individuale:'Lezione individuale', collettivo:'Lezione collettiva', docente:'Calendario docente',
-  pagamento:'Pagamento mensile', recupero:'Recupero in scadenza', compleanno:'Compleanno', lezione:'Lezione',
+  pagamento:'Pagamento mensile', recupero:'Recupero in scadenza', compleanno:'Compleanno', concerto:'Concerto', lezione:'Lezione',
 };
 // Ricava il tipo di reminder di una riga di whatsapp_log; null se la riga NON è un reminder
 // (la colonna "tipo" può contenere anche altro, es. un wamid: va ignorata, come in RemindersView).
@@ -4193,7 +4193,7 @@ function fmReminderWATipo(r) {
   if (!r) return null;
   if (r.tipo && Object.prototype.hasOwnProperty.call(FM_REMINDER_WA_LABEL, r.tipo) && r.tipo !== 'lezione') return r.tipo;
   const lid = String(r.lezione_id || '');
-  const m = lid.match(/^(docente|pagamento|compleanno|recupero|collettivo|individuale)_/);
+  const m = lid.match(/^(docente|pagamento|compleanno|recupero|collettivo|individuale|concerto)_/);
   if (m) return m[1];
   if (/^[0-9a-f-]{36}$/i.test(lid)) return 'lezione';
   return null;
@@ -4414,7 +4414,9 @@ const MessaggiView = ({ appUser, ruolo, students, docenti, gruppi, courses, anno
     reminderWA.forEach(r => {
       const tipo = fmReminderWATipo(r);
       if (!tipo) return;
-      const ruoloHint = tipo === 'docente' ? 'docente' : (tipo === 'lezione' ? '' : 'allievo');
+      // [FM-CONCERTO-DOCENTI] il concerto va ad allievi e docenti: la riga del docente ha lezione_id "..._doc<id>"
+      const perDocente = tipo === 'docente' || (tipo === 'concerto' && /_doc[^_]+$/.test(String(r.lezione_id || '')));
+      const ruoloHint = perDocente ? 'docente' : (tipo === 'lezione' ? '' : 'allievo');
       const ck = ruoloHint + ':' + _tel(r.telefono);
       if (!(ck in cache)) cache[ck] = r.telefono ? trovaAnagrafica({ ruolo: ruoloHint, telefono: r.telefono }) : null;
       const anag = cache[ck];
