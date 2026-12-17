@@ -1033,6 +1033,14 @@
       </div>
       <div class="testi-form">
         <div class="section-card">
+          <h3>🎟 Prenotazione esibizioni</h3>
+          <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+            <button type="button" id="xmas-pren-btn" onclick="togglePrenotazioniChristmas()" style="padding:10px 22px;border:none;border-radius:6px;cursor:pointer;font-weight:700;color:#fff;"></button>
+            <span id="xmas-pren-info" style="font-size:12px;color:#666;"></span>
+          </div>
+          <div style="font-size:11px;color:#999;margin-top:10px;">Se nascondi la sezione "Prenota la tua esibizione", nella pagina dedicata scompaiono il modulo e il pulsante di prenotazione, e nella home il pulsante diventa "Vai all'evento". Il cambio si salva subito.</div>
+        </div>
+        <div class="section-card">
           <h3>📝 Testo della sezione</h3>
           <div class="form-group">
             <label>Testo (le andate a capo vengono mantenute)</label>
@@ -1077,8 +1085,9 @@
         <div class="section-card">
           <h3>🎬 Racconto e video della prima edizione</h3>
           <div class="form-group">
-            <label>Testo "Rivivi la prima edizione" (diverso dal testo della sezione; se lo lasci vuoto il sito usa un testo predefinito)</label>
-            <textarea id="xmas-testo2" rows="6" placeholder="Lascia vuoto per usare il testo predefinito…"></textarea>
+            <label>Testo "Rivivi la prima edizione" (diverso dal testo della sezione; modificalo liberamente, le andate a capo vengono mantenute)</label>
+            <textarea id="xmas-testo2" rows="9"></textarea>
+            <button type="button" onclick="ripristinaTesto2Christmas()" style="margin-top:8px;padding:6px 14px;font-size:12px;border:1px solid #1a4fa0;background:#fff;color:#1a4fa0;border-radius:6px;cursor:pointer;">Ripristina il testo predefinito</button>
           </div>
           <div class="form-group">
             <label>Link del video (Instagram reel/post, YouTube o file .mp4 — se vuoto: il reel dello scorso anno)</label>
@@ -1464,6 +1473,7 @@ async function loadDataFromSupabase() {
   DATA.christmas = { // [FM-CHRISTMAS]
     testo: cfg.christmas_testo || '', locandina: cfg.christmas_locandina || '',
     testo2: cfg.christmas_testo2 || '', video: cfg.christmas_video || '',
+    prenotazioni: cfg.christmas_prenotazioni !== 'false', // default: aperte
     prog1: { nome: cfg.christmas_prog1_nome || '', pdf: cfg.christmas_prog1_pdf || '' },
     prog2: { nome: cfg.christmas_prog2_nome || '', pdf: cfg.christmas_prog2_pdf || '' },
   };
@@ -1606,6 +1616,7 @@ async function saveDataToSupabase() {
     { chiave: 'christmas_locandina',   valore: (DATA.christmas && DATA.christmas.locandina) || '' },
     { chiave: 'christmas_testo2',      valore: (DATA.christmas && DATA.christmas.testo2) || '' },
     { chiave: 'christmas_video',       valore: (DATA.christmas && DATA.christmas.video) || '' },
+    { chiave: 'christmas_prenotazioni', valore: (DATA.christmas && DATA.christmas.prenotazioni === false) ? 'false' : 'true' },
     { chiave: 'christmas_prog1_nome',  valore: (DATA.christmas && DATA.christmas.prog1 && DATA.christmas.prog1.nome) || '' },
     { chiave: 'christmas_prog1_pdf',   valore: (DATA.christmas && DATA.christmas.prog1 && DATA.christmas.prog1.pdf) || '' },
     { chiave: 'christmas_prog2_nome',  valore: (DATA.christmas && DATA.christmas.prog2 && DATA.christmas.prog2.nome) || '' },
@@ -1779,7 +1790,11 @@ function copiaLinkChristmas() {
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(ok, () => prompt('Copia il link:', link));
   else prompt('Copia il link:', link);
 }
-function christmasVuoto() { return { testo: '', locandina: '', testo2: '', video: '', prog1: { nome: '', pdf: '' }, prog2: { nome: '', pdf: '' } }; }
+const CHRISTMAS_TESTO2_DEFAULT =
+  "Lo scorso Natale il pianoforte è diventato la colonna sonora di Brindisi: pianisti di ogni età, un repertorio di canzoni e melodie di stagione, e la musica che esce dalle sale per incontrare le persone.\n\n" +
+  "Quest'anno Christmas in Piano si fa ancora più grande: un concerto diffuso, con due location e un percorso da scoprire tra le vie del centro. Guarda il video della prima edizione e immagina il tuo brano risuonare sotto le luci di Natale.\n\n" +
+  "Ora tocca a te: prenota la tua esibizione e porta un pezzo di musica sotto l'albero della città.";
+function christmasVuoto() { return { prenotazioni: true, testo: '', locandina: '', testo2: '', video: '', prog1: { nome: '', pdf: '' }, prog2: { nome: '', pdf: '' } }; }
 function ensureChristmas() {
   const v = christmasVuoto(); const c = DATA.christmas || {};
   DATA.christmas = Object.assign(v, c, { prog1: Object.assign(v.prog1, c.prog1 || {}), prog2: Object.assign(v.prog2, c.prog2 || {}) });
@@ -1788,7 +1803,8 @@ function ensureChristmas() {
 function loadChristmas() {
   const c = ensureChristmas();
   document.getElementById('xmas-testo').value = c.testo || '';
-  document.getElementById('xmas-testo2').value = c.testo2 || '';
+  // se non è mai stato modificato, mostra il testo predefinito così si può correggere direttamente
+  document.getElementById('xmas-testo2').value = (c.testo2 || '').trim() ? c.testo2 : CHRISTMAS_TESTO2_DEFAULT;
   document.getElementById('xmas-video').value = c.video || '';
   [1, 2].forEach(n => { document.getElementById('xmas-p' + n + '-nome').value = c['prog' + n].nome || ''; });
   aggiornaAnteprimaChristmas();
@@ -1802,8 +1818,24 @@ function raccogliChristmas() {
   [1, 2].forEach(n => { c['prog' + n].nome = document.getElementById('xmas-p' + n + '-nome').value.trim(); });
   return c;
 }
+function ripristinaTesto2Christmas() {
+  if (!confirm('Ripristinare il testo predefinito? Il testo attuale nel campo verrà sostituito (devi poi premere Salva).')) return;
+  document.getElementById('xmas-testo2').value = CHRISTMAS_TESTO2_DEFAULT;
+}
+async function togglePrenotazioniChristmas() {
+  const c = raccogliChristmas(); // non perdere i testi in corso di scrittura
+  c.prenotazioni = c.prenotazioni === false; // inverte
+  aggiornaAnteprimaChristmas();
+  await saveData();
+  showToast(c.prenotazioni ? '✓ Prenotazioni visibili' : '✓ Prenotazioni nascoste: in home il pulsante è "Vai all\'evento"');
+}
 function aggiornaAnteprimaChristmas() {
   const c = ensureChristmas();
+  const on = c.prenotazioni !== false;
+  const pb = document.getElementById('xmas-pren-btn');
+  pb.textContent = on ? '✓ Prenotazioni VISIBILI — clicca per nascondere' : '✕ Prenotazioni NASCOSTE — clicca per mostrare';
+  pb.style.background = on ? '#27ae60' : '#e74c3c';
+  document.getElementById('xmas-pren-info').textContent = on ? 'Il modulo è visibile; il pulsante in home dice "Prenota la tua esibizione".' : 'Il modulo è nascosto; il pulsante in home dice "Vai all\'evento".';
   const url = c.locandina || '';
   document.getElementById('xmas-prev-wrap').style.display = url ? '' : 'none';
   document.getElementById('xmas-prev-empty').style.display = url ? 'none' : '';

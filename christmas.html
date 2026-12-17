@@ -159,7 +159,7 @@
   <div class="ed">II edizione</div>
   <div class="when">Concerto diffuso · Centro di Brindisi · 22 dicembre 2026</div>
   <div class="orn">✦</div>
-  <a class="cta-top" href="#prenota">Prenota la tua esibizione</a>
+  <a class="cta-top" id="cta-prenota" href="#prenota">Prenota la tua esibizione</a>
 </header>
 
 <main>
@@ -265,7 +265,7 @@
     "Quest'anno Christmas in Piano si fa ancora più grande: un concerto diffuso, con due location e un percorso da scoprire tra le vie del centro. Guarda il video della prima edizione e immagina il tuo brano risuonare sotto le luci di Natale.\n\n" +
     "Ora tocca a te: prenota la tua esibizione e porta un pezzo di musica sotto l'albero della città.";
   const CHIAVI = ['christmas_testo', 'christmas_locandina', 'christmas_testo2', 'christmas_video',
-    'christmas_prog1_nome', 'christmas_prog1_pdf', 'christmas_prog2_nome', 'christmas_prog2_pdf'];
+    'christmas_prog1_nome', 'christmas_prog1_pdf', 'christmas_prog2_nome', 'christmas_prog2_pdf', 'christmas_prenotazioni'];
   const isHttp = u => /^https?:\/\//i.test(u || '');
 
   // ── Video: Instagram (reel/post), YouTube o file .mp4. L'URL dell'iframe è costruito solo dall'ID estratto ──
@@ -354,6 +354,10 @@
       const og = document.createElement('meta'); og.setAttribute('property', 'og:image'); og.content = loc; document.head.appendChild(og);
     }
     $('sec-intro').style.display = ($('testo').textContent.trim() || $('poster').style.display !== 'none') ? '' : 'none';
+    // prenotazioni nascoste dall'admin: via il modulo e il pulsante (il resto della pagina resta)
+    const aperte = cfg.christmas_prenotazioni !== 'false';
+    $('prenota').style.display = aperte ? '' : 'none';
+    $('cta-prenota').style.display = aperte ? '' : 'none';
     renderProgramma(cfg);
     // testo "prima edizione": quello dell'admin, altrimenti quello predefinito
     $('testo2').textContent = (cfg.christmas_testo2 || '').trim() || TESTO2_DEFAULT;

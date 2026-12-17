@@ -1098,8 +1098,8 @@
       <div class="xmas-testo" id="xmas-testo"></div>
       <div class="xmas-prog" id="xmas-prog" style="display:none"></div>
       <div class="xmas-cta">
-        <a class="btn-primary" href="christmas.html" style="display:inline-block;text-decoration:none;">Prenota la tua esibizione</a>
-        <p>Ti si apre una pagina dedicata: bastano pochi minuti.</p>
+        <a class="btn-primary" id="xmas-cta-btn" href="christmas.html" style="display:inline-block;text-decoration:none;">Prenota la tua esibizione</a>
+        <p id="xmas-cta-note">Ti si apre una pagina dedicata: bastano pochi minuti.</p>
       </div>
     </div>
   </div>
@@ -1873,6 +1873,10 @@
     const t = el('xmas-testo'); const poster = el('xmas-poster'); const layout = el('xmas-layout');
     if (!t || !poster || !layout) return;
     t.textContent = cfg.christmas_testo || '';
+    // prenotazioni nascoste dall'admin: il pulsante diventa "Vai all'evento"
+    const aperte = cfg.christmas_prenotazioni !== 'false';
+    if (el('xmas-cta-btn')) el('xmas-cta-btn').textContent = aperte ? 'Prenota la tua esibizione' : "Vai all'evento";
+    if (el('xmas-cta-note')) el('xmas-cta-note').textContent = aperte ? 'Ti si apre una pagina dedicata: bastano pochi minuti.' : 'Programma, locandina e video dell\'evento in una pagina dedicata.';
     // programmi PDF delle due location (testo e link inseriti con textContent/href: nessun HTML dall'esterno)
     const prog = el('xmas-prog'); if (prog) {
       prog.innerHTML = ''; let n = 0;
