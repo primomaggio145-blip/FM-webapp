@@ -309,20 +309,17 @@
   .xmas-poster img { width: 100%; height: auto; display: block; box-shadow: 0 14px 40px rgba(18,58,122,0.22); border-radius: 4px; }
   .xmas-testo { color: var(--text); font-size: 1rem; line-height: 1.8; white-space: pre-line; margin-bottom: 28px; }
   .xmas-testo:empty { display: none; }
-  .xmas-form { background: var(--offwhite); border-top: 4px solid var(--red); padding: 28px 28px 14px; }
-  .xmas-form h3 { font-family: 'Oswald', sans-serif; font-size: 1.15rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--blue-dark); margin-bottom: 18px; }
-  .xmas-form .form-group select {
-    width: 100%; padding: 12px 14px; border: 1px solid var(--gray-light); background: var(--white);
-    color: var(--text); font-family: 'Open Sans', sans-serif; font-size: 0.93rem; outline: none;
-  }
-  .xmas-form .form-group select:focus { border-color: var(--blue); }
-  .xmas-consent { display: flex; gap: 10px; align-items: flex-start; font-size: 0.8rem; color: var(--gray); line-height: 1.5; margin-bottom: 18px; }
-  .xmas-consent input { margin-top: 3px; flex-shrink: 0; }
-  .xmas-consent a { color: var(--blue); }
+  .xmas-prog { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 22px; }
+  .xmas-prog .pc { background: var(--white); border-top: 3px solid var(--blue); padding: 16px 14px; text-align: center; box-shadow: 0 4px 16px rgba(18,58,122,0.1); }
+  .xmas-prog .pc b { display: block; font-family: 'Oswald', sans-serif; letter-spacing: 0.06em; text-transform: uppercase; color: var(--blue-dark); margin-bottom: 10px; }
+  .xmas-prog .pc a { display: inline-block; margin: 3px 4px; padding: 7px 14px; font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; text-decoration: none; border: 1px solid var(--blue); color: var(--blue); }
+  .xmas-prog .pc a.p { background: var(--blue); color: var(--white); }
+  .xmas-cta { background: var(--offwhite); border-top: 4px solid var(--red); padding: 28px; text-align: center; }
+  .xmas-cta p { font-size: 0.85rem; color: var(--gray); margin-top: 12px; }
   @media (max-width: 900px) {
     .xmas-layout { grid-template-columns: 1fr; gap: 32px; }
     .xmas-poster { max-width: 480px; margin: 0 auto; }
-    .xmas-form { padding: 22px 18px 8px; }
+    .xmas-cta { padding: 22px 16px; }
   }
 
   .concerti-grid {
@@ -1099,35 +1096,10 @@
     <div class="xmas-poster" id="xmas-poster" style="display:none"></div>
     <div class="xmas-body">
       <div class="xmas-testo" id="xmas-testo"></div>
-      <div class="xmas-form">
-        <h3>Prenota la tua esibizione</h3>
-        <form id="xmas-form" onsubmit="return false;">
-          <div class="form-group"><label for="xm-nome">Nome e cognome *</label><input type="text" id="xm-nome" maxlength="120" autocomplete="name" required></div>
-          <div class="form-row">
-            <div class="form-group"><label for="xm-eta">Età *</label><input type="number" id="xm-eta" min="3" max="110" inputmode="numeric" required></div>
-            <div class="form-group"><label for="xm-livello">Livello pianistico *</label>
-              <select id="xm-livello" required>
-                <option value="">— seleziona —</option>
-                <option>Principiante</option>
-                <option>Intermedio</option>
-                <option>Avanzato</option>
-                <option>Professionista</option>
-              </select>
-            </div>
-          </div>
-          <div class="form-group"><label for="xm-brano">Brano che suonerai *</label><input type="text" id="xm-brano" maxlength="160" placeholder="Titolo e autore" required></div>
-          <div class="form-row">
-            <div class="form-group"><label for="xm-email">Email *</label><input type="email" id="xm-email" maxlength="160" autocomplete="email" placeholder="nome@email.it" required></div>
-            <div class="form-group"><label for="xm-telefono">Telefono (facoltativo)</label><input type="tel" id="xm-telefono" maxlength="30" autocomplete="tel" inputmode="tel" placeholder="+39 …"></div>
-          </div>
-          <div class="form-group"><label for="xm-citta">Città di residenza (facoltativo)</label><input type="text" id="xm-citta" maxlength="80" autocomplete="address-level2"></div>
-          <div class="form-group"><label for="xm-descrizione">Breve descrizione del performer (facoltativo)</label><textarea id="xm-descrizione" maxlength="800" placeholder="Raccontaci chi sei, da quanto suoni, le tue esperienze…"></textarea></div>
-          <input type="text" id="xm-website" name="website" autocomplete="off" tabindex="-1" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0;" aria-hidden="true">
-          <p style="font-size:11px;color:var(--gray);margin:-4px 0 12px;">* campi obbligatori</p>
-          <label class="xmas-consent"><input type="checkbox" id="xm-privacy" required><span>Ho letto l'<a href="privacy.html" target="_blank" rel="noopener">informativa sulla privacy</a> e acconsento al trattamento dei dati inseriti per l'organizzazione dell'evento. Per i minori la richiesta va compilata da un genitore o tutore.</span></label>
-          <div id="xm-status" style="display:none;font-size:13px;padding:10px 12px;border-radius:6px;margin-bottom:14px;"></div>
-          <button type="submit" class="btn-primary" id="xm-submit" style="width:100%;padding:14px;margin-bottom:14px;" onclick="sendChristmasForm()">Invia la prenotazione</button>
-        </form>
+      <div class="xmas-prog" id="xmas-prog" style="display:none"></div>
+      <div class="xmas-cta">
+        <a class="btn-primary" href="christmas.html" style="display:inline-block;text-decoration:none;">Prenota la tua esibizione</a>
+        <p>Ti si apre una pagina dedicata: bastano pochi minuti.</p>
       </div>
     </div>
   </div>
@@ -1742,59 +1714,6 @@
     }
   };
 
-  // ── [FM-CHRISTMAS] Prenotazione esibizione: invia via Edge Function (Resend) ────────
-  window.sendChristmasForm = async function() {
-    const btn = document.getElementById('xm-submit');
-    const statusEl = document.getElementById('xm-status');
-    const showStatus = (msg, ok) => {
-      statusEl.textContent = msg;
-      statusEl.style.display = 'block';
-      statusEl.style.background = ok ? 'rgba(46,160,90,0.14)' : 'rgba(220,70,70,0.14)';
-      statusEl.style.color = ok ? '#1d7a42' : '#a12626';
-    };
-    const v = id => (document.getElementById(id).value || '').trim();
-    const nome = v('xm-nome'), citta = v('xm-citta'), livello = v('xm-livello');
-    const descrizione = v('xm-descrizione'), brano = v('xm-brano');
-    const email = v('xm-email'), telefono = v('xm-telefono');
-    const eta = parseInt(v('xm-eta'), 10);
-    const website = document.getElementById('xm-website').value; // honeypot
-
-    // Obbligatori: nome e cognome, età, livello, brano, email. Facoltativi: telefono, città, descrizione.
-    if (!nome || !livello || !brano || !email || !Number.isFinite(eta)) { showStatus('Compila i campi obbligatori: nome e cognome, età, livello, brano, email.', false); return; }
-    if (eta < 3 || eta > 110) { showStatus('Inserisci un\'età valida.', false); return; }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showStatus('Inserisci un\'email valida.', false); return; }
-    if (telefono && (!/^[0-9+()\-.\s]{6,30}$/.test(telefono) || telefono.replace(/\D/g, '').length < 6)) { showStatus('Il numero di telefono non sembra valido (usa solo cifre, spazi, + e -).', false); return; }
-    if (!document.getElementById('xm-privacy').checked) { showStatus('Per inviare devi accettare l\'informativa sulla privacy.', false); return; }
-
-    btn.disabled = true;
-    const originalLabel = btn.textContent;
-    btn.textContent = 'Invio in corso...';
-    statusEl.style.display = 'none';
-    try {
-      const res = await fetch(`${SUPABASE_URL}/functions/v1/send-christmas-booking`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_KEY}`, 'apikey': SUPABASE_KEY },
-        body: JSON.stringify({ nome, eta, email, telefono, citta, livello, descrizione, brano, website }),
-      });
-      const rawText = await res.text();
-      let out = {};
-      try { out = JSON.parse(rawText); } catch { /* risposta non JSON */ }
-      if (!res.ok) {
-        console.error('[FM christmas] invio fallito', { http_status: res.status, risposta_grezza: rawText });
-        showStatus(`Invio non riuscito: ${out.error || out.message || 'errore ' + res.status}`, false);
-        return;
-      }
-      showStatus('Prenotazione inviata! Ti contatteremo presto per confermare la tua esibizione.', true);
-      document.getElementById('xmas-form').reset();
-    } catch (e) {
-      console.error('[FM christmas] errore di rete/fetch', e);
-      showStatus('Errore di rete: riprova più tardi o scrivici dalla sezione Contatti.', false);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = originalLabel;
-    }
-  };
-
   // ── Carosello SOCIAL: frecce, puntini, drag col mouse, swipe touch nativo ──
   // Esposta su window: l'intero script gira dentro una IIFE, e l'onclick="scrollGallery(...)"
   // nell'HTML cerca la funzione nello scope globale, non in quello dello script.
@@ -1954,6 +1873,22 @@
     const t = el('xmas-testo'); const poster = el('xmas-poster'); const layout = el('xmas-layout');
     if (!t || !poster || !layout) return;
     t.textContent = cfg.christmas_testo || '';
+    // programmi PDF delle due location (testo e link inseriti con textContent/href: nessun HTML dall'esterno)
+    const prog = el('xmas-prog'); if (prog) {
+      prog.innerHTML = ''; let n = 0;
+      [1, 2].forEach(i => {
+        const pdf = (cfg['christmas_prog' + i + '_pdf'] || '').trim();
+        if (!/^https?:\/\//i.test(pdf)) return; n++;
+        const nome = (cfg['christmas_prog' + i + '_nome'] || '').trim() || ('Location ' + i);
+        const dl = pdf.indexOf('/storage/v1/object/public/') === -1 ? pdf : pdf + (pdf.indexOf('?') === -1 ? '?' : '&') + 'download=' + encodeURIComponent(nome.replace(/[^\w\- ]+/g, '') + '.pdf');
+        const box = document.createElement('div'); box.className = 'pc';
+        const b = document.createElement('b'); b.textContent = '🎹 Programma · ' + nome; box.appendChild(b);
+        const v = document.createElement('a'); v.className = 'p'; v.href = pdf; v.target = '_blank'; v.rel = 'noopener'; v.textContent = 'Visualizza';
+        const d = document.createElement('a'); d.href = dl; d.rel = 'noopener'; d.textContent = 'Scarica PDF';
+        box.appendChild(v); box.appendChild(d); prog.appendChild(box);
+      });
+      prog.style.display = n ? '' : 'none';
+    }
     const url = (cfg.christmas_locandina || '').trim();
     if (/^https?:\/\//i.test(url)) {
       poster.innerHTML = '';

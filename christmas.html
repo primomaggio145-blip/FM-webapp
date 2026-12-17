@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Christmas in Piano II edizione — Prenota la tua esibizione | FM Musica e Spettacolo</title>
+<meta name="description" content="Christmas in Piano, II edizione: concerto diffuso di pianoforte per le vie del centro di Brindisi. Prenota la tua esibizione.">
+<meta property="og:title" content="Christmas in Piano II edizione — Prenota la tua esibizione">
+<meta property="og:description" content="Concerto diffuso di pianoforte per le vie del centro di Brindisi. Compila il modulo e prenota la tua esibizione.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#123a7a">
+<link id="fm-favicon" rel="icon" type="image/png" href="icons/icon-192.png">
+<link id="fm-apple-icon" rel="apple-touch-icon" href="icons/icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Playfair+Display:ital,wght@0,500;0,700;0,800;1,500&family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --night: #0a2a20; --forest: #0f3d2e; --pine: #14513c;
+    --red: #b3202a; --red-dark: #8c1620;
+    --gold: #e0b94a; --gold-soft: #f3dc9a; --cream: #fff8ec; --ink: #2a1c14; --muted: #6f6256;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { font-family: 'Lato', sans-serif; color: var(--cream); min-height: 100vh; display: flex; flex-direction: column;
+    background-color: var(--night); position: relative; overflow-x: hidden; }
+  html { background-color: var(--night); }
+
+  /* Neve (3 strati, solo decorativa) */
+  .snow { position: fixed; inset: 0; pointer-events: none; z-index: 0; background: radial-gradient(ellipse at 50% -10%, #1d6b4e 0%, var(--forest) 38%, var(--night) 100%); }
+  .snow i { position: absolute; inset: 0; background-repeat: repeat; }
+  .snow i:nth-child(1) { background-image: radial-gradient(2px 2px at 20px 30px, #fff 50%, transparent 52%), radial-gradient(2px 2px at 110px 90px, #fff 50%, transparent 52%), radial-gradient(1.5px 1.5px at 170px 160px, #fff 50%, transparent 52%); background-size: 200px 200px; animation: nevica1 22s linear infinite; opacity: .8; }
+  .snow i:nth-child(2) { background-image: radial-gradient(3px 3px at 60px 20px, #fff 50%, transparent 55%), radial-gradient(2.5px 2.5px at 240px 140px, #fff 50%, transparent 55%), radial-gradient(3px 3px at 140px 250px, #fff 50%, transparent 55%); background-size: 320px 320px; animation: nevica2 15s linear infinite; opacity: .65; }
+  .snow i:nth-child(3) { background-image: radial-gradient(4.5px 4.5px at 90px 60px, rgba(255,255,255,.9) 40%, transparent 60%), radial-gradient(4px 4px at 330px 280px, rgba(255,255,255,.9) 40%, transparent 60%); background-size: 460px 460px; animation: nevica3 10s linear infinite; opacity: .5; filter: blur(.6px); }
+  @keyframes nevica1 { to { background-position: 40px 200px; } }
+  @keyframes nevica2 { to { background-position: -60px 320px; } }
+  @keyframes nevica3 { to { background-position: 80px 460px; } }
+  @media (prefers-reduced-motion: reduce) { .snow i { animation: none; } html { scroll-behavior: auto; } }
+
+  .wrap { position: relative; z-index: 1; display: flex; flex-direction: column; flex: 1; }
+
+  /* Barra superiore */
+  .topbar { display: flex; align-items: center; justify-content: space-between; padding: 14px clamp(16px, 4vw, 50px); }
+  .topbar img { height: 46px; width: auto; display: block; background: var(--cream); border-radius: 10px; padding: 3px; }
+  .topbar a.back { color: var(--gold-soft); text-decoration: none; font-size: .78rem; letter-spacing: .16em; text-transform: uppercase; font-weight: 700; }
+  .topbar a.back:hover { color: #fff; }
+
+  /* Hero */
+  .hero { text-align: center; padding: clamp(18px, 4vw, 40px) 20px clamp(34px, 6vw, 64px); }
+  .hero .script { font-family: 'Great Vibes', cursive; font-size: clamp(2.6rem, 9vw, 5rem); color: var(--gold); line-height: 1; text-shadow: 0 2px 18px rgba(0,0,0,.35); }
+  .hero h1 { font-family: 'Playfair Display', serif; font-weight: 800; text-transform: uppercase; letter-spacing: .14em; line-height: 1; font-size: clamp(3.2rem, 15vw, 8rem); color: var(--cream); margin-top: -4px; text-shadow: 0 4px 30px rgba(0,0,0,.4); }
+  .hero .ed { display: inline-block; margin-top: 14px; padding: 6px 22px; border: 1px solid var(--gold); color: var(--gold-soft); font-family: 'Playfair Display', serif; font-style: italic; font-size: clamp(1rem, 3.4vw, 1.35rem); letter-spacing: .08em; }
+  .hero .when { margin-top: 18px; font-size: clamp(.82rem, 2.6vw, 1rem); letter-spacing: .24em; text-transform: uppercase; color: #dbe9df; }
+  .orn { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 22px auto 0; color: var(--gold); max-width: 360px; }
+  .orn::before, .orn::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--gold)); }
+  .orn::after { transform: scaleX(-1); }
+
+  main { flex: 1; padding: 0 clamp(16px, 4vw, 40px) 56px; }
+  .block { max-width: 1100px; margin: 0 auto clamp(40px, 7vw, 72px); }
+  .h2 { font-family: 'Playfair Display', serif; font-weight: 700; text-align: center; font-size: clamp(1.5rem, 5vw, 2.3rem); color: var(--cream); margin-bottom: 8px; }
+  .h2 em { font-family: 'Great Vibes', cursive; font-style: normal; color: var(--gold); font-size: 1.35em; font-weight: 400; }
+  .lead { text-align: center; color: #cfe0d6; margin: 0 auto 26px; max-width: 640px; line-height: 1.7; font-weight: 300; }
+
+  /* Locandina + testo */
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: clamp(24px, 4vw, 52px); align-items: center; }
+  .layout.no-poster { grid-template-columns: minmax(0, 720px); justify-content: center; }
+  .poster a { display: block; padding: 10px; background: linear-gradient(135deg, var(--gold-soft), var(--gold) 45%, #a9801f); border-radius: 6px; box-shadow: 0 22px 60px rgba(0,0,0,.55); transform: rotate(-1.2deg); transition: transform .3s; }
+  .poster a:hover { transform: rotate(0) scale(1.01); }
+  .poster img { width: 100%; height: auto; display: block; border-radius: 2px; }
+  .testo { white-space: pre-line; font-size: 1.08rem; line-height: 1.85; font-weight: 300; color: var(--cream); }
+  .testo:empty { display: none; }
+  .cta-top { display: inline-block; margin-top: 26px; padding: 13px 28px; background: var(--red); color: #fff; text-decoration: none; letter-spacing: .14em; text-transform: uppercase; font-weight: 700; font-size: .85rem; border-radius: 2px; transition: .2s; }
+  .cta-top:hover { background: var(--red-dark); transform: translateY(-1px); }
+
+  /* Programma */
+  .prog-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 22px; max-width: 820px; margin: 0 auto; }
+  .prog { background: rgba(255,248,236,.96); color: var(--ink); border-radius: 6px; padding: 26px 24px 22px; text-align: center; border-top: 4px solid var(--gold); box-shadow: 0 14px 40px rgba(0,0,0,.35); }
+  .prog .ico { font-size: 2rem; }
+  .prog .lab { font-size: .7rem; letter-spacing: .22em; text-transform: uppercase; color: var(--red); font-weight: 700; margin-top: 6px; }
+  .prog h3 { font-family: 'Playfair Display', serif; font-size: 1.35rem; margin: 6px 0 18px; color: var(--forest); }
+  .prog .btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .btn-s { appearance: none; border: 1px solid var(--forest); background: var(--forest); color: #fff; padding: 10px 18px; font: 700 .78rem 'Lato', sans-serif; letter-spacing: .12em; text-transform: uppercase; cursor: pointer; text-decoration: none; border-radius: 2px; transition: .2s; }
+  .btn-s:hover { background: var(--pine); }
+  .btn-s.alt { background: transparent; color: var(--forest); }
+  .btn-s.alt:hover { background: var(--forest); color: #fff; }
+
+  /* Rivivi la prima edizione */
+  .rewind { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: clamp(24px, 4vw, 52px); align-items: center; background: linear-gradient(160deg, rgba(255,255,255,.07), rgba(255,255,255,.02)); border: 1px solid rgba(224,185,74,.35); border-radius: 8px; padding: clamp(22px, 4vw, 44px); }
+  .rewind .eyebrow { font-size: .74rem; letter-spacing: .3em; text-transform: uppercase; color: var(--gold); font-weight: 700; margin-bottom: 8px; }
+  .rewind h2 { font-family: 'Playfair Display', serif; font-size: clamp(1.6rem, 5vw, 2.4rem); line-height: 1.15; margin-bottom: 16px; }
+  .rewind h2 em { font-family: 'Great Vibes', cursive; font-style: normal; color: var(--gold); font-weight: 400; font-size: 1.3em; }
+  .rewind .t2 { white-space: pre-line; line-height: 1.85; font-weight: 300; color: #e9f1ec; }
+  .video { width: 100%; max-width: 400px; margin: 0 auto; }
+  .video .frame { position: relative; border-radius: 14px; overflow: hidden; background: #000; box-shadow: 0 22px 60px rgba(0,0,0,.55); border: 3px solid var(--gold); }
+  .video iframe, .video video { display: block; width: 100%; border: 0; background: #000; }
+  .video iframe.ig { height: 640px; }
+  .video iframe.yt { aspect-ratio: 16/9; height: auto; }
+  .video .src { text-align: center; margin-top: 10px; font-size: .78rem; }
+  .video .src a { color: var(--gold-soft); }
+
+  /* Form */
+  .card { background: var(--cream); color: var(--ink); border-top: 5px solid var(--red); border-radius: 4px; padding: 30px 30px 18px; box-shadow: 0 22px 60px rgba(0,0,0,.5); max-width: 760px; margin: 0 auto; }
+  .card h2 { font-family: 'Playfair Display', serif; font-size: 1.5rem; color: var(--forest); margin-bottom: 4px; text-align: center; }
+  .card .sub { text-align: center; color: var(--muted); font-size: .9rem; margin-bottom: 22px; }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .form-group { margin-bottom: 16px; }
+  .form-group label { display: block; font-size: .7rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+  .form-group input, .form-group select, .form-group textarea { width: 100%; padding: 12px 14px; border: 1px solid #d8cdbb; background: #fff; color: var(--ink); font-family: 'Lato', sans-serif; font-size: 16px; outline: none; border-radius: 2px; }
+  .form-group textarea { min-height: 96px; resize: vertical; }
+  .form-group input:focus, .form-group select:focus, .form-group textarea:focus { border-color: var(--forest); box-shadow: 0 0 0 3px rgba(20,81,60,.15); }
+  .req-note { font-size: 11px; color: var(--muted); margin: -4px 0 12px; }
+  .consent { display: flex; gap: 10px; align-items: flex-start; font-size: .8rem; color: var(--muted); line-height: 1.5; margin-bottom: 18px; }
+  .consent input { margin-top: 3px; flex-shrink: 0; }
+  .consent a { color: var(--red); }
+  .btn-primary { display: block; width: 100%; padding: 15px; margin-bottom: 14px; background: var(--red); color: #fff; border: none; cursor: pointer; font: 700 .95rem 'Lato', sans-serif; letter-spacing: .18em; text-transform: uppercase; text-align: center; text-decoration: none; border-radius: 2px; transition: .2s; }
+  .btn-primary:hover:not(:disabled) { background: var(--red-dark); transform: translateY(-1px); box-shadow: 0 8px 24px rgba(140,22,32,.4); }
+  .btn-primary:disabled { opacity: .65; cursor: wait; }
+  .status { display: none; font-size: 14px; padding: 10px 12px; border-radius: 4px; margin-bottom: 14px; }
+  .status.err { display: block; background: rgba(179,32,42,.12); color: #8c1620; }
+  .hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+
+  .done { display: none; text-align: center; padding: 14px 6px 22px; }
+  .done .ico { font-size: 3rem; line-height: 1; margin-bottom: 10px; }
+  .done h2 { margin-bottom: 10px; }
+  .done p { line-height: 1.7; margin-bottom: 8px; }
+  .done .count { color: var(--muted); font-size: .9rem; margin: 14px 0 18px; }
+  .done .btn-primary { max-width: 320px; margin: 0 auto; }
+
+  footer { position: relative; z-index: 1; text-align: center; font-size: .78rem; color: #b9cfc2; padding: 22px 16px; border-top: 1px solid rgba(224,185,74,.25); background: rgba(5,25,19,.6); }
+  footer a { color: var(--gold-soft); text-decoration: none; }
+
+  /* Visualizzatore PDF */
+  .pdfm { position: fixed; inset: 0; z-index: 50; background: rgba(4,18,14,.88); display: none; flex-direction: column; padding: 14px clamp(10px, 3vw, 36px) 18px; }
+  .pdfm.on { display: flex; }
+  .pdfm .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--cream); margin-bottom: 10px; }
+  .pdfm .bar b { font-family: 'Playfair Display', serif; font-size: 1.1rem; }
+  .pdfm .bar .acts { display: flex; gap: 8px; align-items: center; }
+  .pdfm .x { appearance: none; border: 1px solid var(--gold); background: transparent; color: var(--gold-soft); width: 38px; height: 38px; font-size: 1.2rem; cursor: pointer; border-radius: 2px; }
+  .pdfm iframe { flex: 1; width: 100%; border: 0; background: #fff; border-radius: 4px; }
+
+  @media (max-width: 860px) {
+    .layout, .rewind { grid-template-columns: 1fr; }
+    .poster { max-width: 460px; margin: 0 auto; }
+    .card { padding: 22px 16px 10px; }
+  }
+  @media (max-width: 480px) { .form-row { grid-template-columns: 1fr; gap: 0; } .video iframe.ig { height: 560px; } }
+</style>
+</head>
+<body>
+<div class="snow" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="wrap">
+
+<div class="topbar">
+  <a href="index.html" aria-label="Torna al sito FM Musica e Spettacolo"><img id="logo" src="icons/icon-192.png" alt="FM Musica e Spettacolo"></a>
+  <a class="back" href="index.html">← Torna al sito</a>
+</div>
+
+<header class="hero">
+  <div class="script">Christmas in</div>
+  <h1>Piano</h1>
+  <div class="ed">II edizione</div>
+  <div class="when">Concerto diffuso · Centro di Brindisi · 22 dicembre 2026</div>
+  <div class="orn">✦</div>
+  <a class="cta-top" href="#prenota">Prenota la tua esibizione</a>
+</header>
+
+<main>
+  <!-- Locandina + testo della sezione (scritto dall'admin) -->
+  <section class="block" id="sec-intro" style="display:none">
+    <div class="layout no-poster" id="layout">
+      <div class="poster" id="poster" style="display:none"></div>
+      <div class="body">
+        <div class="testo" id="testo"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Programma delle due location (PDF) -->
+  <section class="block" id="sec-programma" style="display:none">
+    <h2 class="h2"><em>Il</em> programma</h2>
+    <p class="lead">Scopri le due location del concerto diffuso: guarda il programma qui o scaricalo in PDF.</p>
+    <div class="prog-grid" id="prog-grid"></div>
+  </section>
+
+  <!-- Rivivi la prima edizione: testo + video -->
+  <section class="block" id="sec-rewind">
+    <div class="rewind">
+      <div>
+        <div class="eyebrow">Il ricordo della scorsa edizione</div>
+        <h2>Rivivi la <em>prima</em> edizione</h2>
+        <div class="t2" id="testo2"></div>
+      </div>
+      <div class="video" id="video-wrap"></div>
+    </div>
+  </section>
+
+  <!-- Prenotazione -->
+  <section class="block" id="prenota">
+    <div class="card" id="card">
+      <div id="form-wrap">
+        <h2>Prenota la tua esibizione</h2>
+        <p class="sub">Compila il modulo: ti risponderemo via email per confermare.</p>
+        <form id="form" novalidate onsubmit="return false;">
+          <div class="form-group"><label for="nome">Nome e cognome *</label><input type="text" id="nome" maxlength="120" autocomplete="name" required></div>
+          <div class="form-row">
+            <div class="form-group"><label for="eta">Età *</label><input type="number" id="eta" min="3" max="110" inputmode="numeric" required></div>
+            <div class="form-group"><label for="livello">Livello pianistico *</label>
+              <select id="livello" required>
+                <option value="">— seleziona —</option>
+                <option>Principiante</option>
+                <option>Intermedio</option>
+                <option>Avanzato</option>
+                <option>Professionista</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group"><label for="brano">Brano che suonerai *</label><input type="text" id="brano" maxlength="160" placeholder="Titolo e autore" required></div>
+          <div class="form-row">
+            <div class="form-group"><label for="email">Email *</label><input type="email" id="email" maxlength="160" autocomplete="email" placeholder="nome@email.it" required></div>
+            <div class="form-group"><label for="telefono">Telefono (facoltativo)</label><input type="tel" id="telefono" maxlength="30" autocomplete="tel" inputmode="tel" placeholder="+39 …"></div>
+          </div>
+          <div class="form-group"><label for="citta">Città di residenza (facoltativo)</label><input type="text" id="citta" maxlength="80" autocomplete="address-level2"></div>
+          <div class="form-group"><label for="descrizione">Breve descrizione del performer (facoltativo)</label><textarea id="descrizione" maxlength="800" placeholder="Raccontaci chi sei, da quanto suoni, le tue esperienze…"></textarea></div>
+          <input type="text" id="website" name="website" class="hp" autocomplete="off" tabindex="-1" aria-hidden="true">
+          <p class="req-note">* campi obbligatori</p>
+          <label class="consent"><input type="checkbox" id="privacy" required><span>Ho letto l'<a href="privacy.html" target="_blank" rel="noopener">informativa sulla privacy</a> e acconsento al trattamento dei dati inseriti per l'organizzazione dell'evento. Per i minori la richiesta va compilata da un genitore o tutore.</span></label>
+          <div class="status" id="status" role="alert" aria-live="polite"></div>
+          <button type="submit" class="btn-primary" id="submit">Invia la prenotazione</button>
+        </form>
+      </div>
+
+      <div class="done" id="done" role="status" aria-live="polite">
+        <div class="ico">🎹</div>
+        <h2>Prenotazione inviata!</h2>
+        <p id="done-msg">Grazie! Ti contatteremo presto per confermare la tua esibizione.</p>
+        <p class="count" id="count"></p>
+        <a class="btn-primary" href="index.html" id="go-now">Vai subito al sito</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  © FM Musica e Spettacolo APS · <a href="index.html">Torna al sito</a> · <a href="privacy.html">Privacy Policy</a>
+</footer>
+</div>
+
+<!-- Visualizzatore PDF (desktop) -->
+<div class="pdfm" id="pdfm" role="dialog" aria-modal="true" aria-label="Programma in PDF">
+  <div class="bar"><b id="pdfm-title"></b>
+    <div class="acts"><a class="btn-s" id="pdfm-dl" href="#">Scarica</a><button class="x" type="button" id="pdfm-x" aria-label="Chiudi">✕</button></div>
+  </div>
+  <iframe id="pdfm-frame" title="Programma PDF"></iframe>
+</div>
+
+<script>
+(function () {
+  const SUPABASE_URL = 'https://ocsxrjommtrjelnbihfr.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_hoDexm3CUGWCnH6OrjbQ7Q_zMutnDcO';
+  const HOME_URL = 'index.html';       // dopo l'invio si torna alla home del sito
+  const REDIRECT_SECONDI = 8;
+  const $ = id => document.getElementById(id);
+
+  const VIDEO_DEFAULT = 'https://www.instagram.com/reel/DSnVCCKCmAm/';
+  const TESTO2_DEFAULT =
+    "Lo scorso Natale il pianoforte è diventato la colonna sonora di Brindisi: pianisti di ogni età, un repertorio di canzoni e melodie di stagione, e la musica che esce dalle sale per incontrare le persone.\n\n" +
+    "Quest'anno Christmas in Piano si fa ancora più grande: un concerto diffuso, con due location e un percorso da scoprire tra le vie del centro. Guarda il video della prima edizione e immagina il tuo brano risuonare sotto le luci di Natale.\n\n" +
+    "Ora tocca a te: prenota la tua esibizione e porta un pezzo di musica sotto l'albero della città.";
+  const CHIAVI = ['christmas_testo', 'christmas_locandina', 'christmas_testo2', 'christmas_video',
+    'christmas_prog1_nome', 'christmas_prog1_pdf', 'christmas_prog2_nome', 'christmas_prog2_pdf'];
+  const isHttp = u => /^https?:\/\//i.test(u || '');
+
+  // ── Video: Instagram (reel/post), YouTube o file .mp4. L'URL dell'iframe è costruito solo dall'ID estratto ──
+  function creaVideo(url) {
+    url = (url || '').trim();
+    const box = document.createElement('div');
+    let m;
+    if ((m = url.match(/instagram\.com\/(reel|reels|p|tv)\/([A-Za-z0-9_-]+)/i))) {
+      const tipo = m[1].toLowerCase() === 'reels' ? 'reel' : m[1].toLowerCase();
+      const f = document.createElement('div'); f.className = 'frame';
+      const ifr = document.createElement('iframe'); ifr.className = 'ig'; ifr.loading = 'lazy'; ifr.allowFullscreen = true;
+      ifr.title = 'Video della prima edizione di Christmas in Piano';
+      ifr.src = `https://www.instagram.com/${tipo}/${m[2]}/embed`;
+      f.appendChild(ifr); box.appendChild(f);
+      box.insertAdjacentHTML('beforeend', `<div class="src"><a href="https://www.instagram.com/${tipo}/${m[2]}/" target="_blank" rel="noopener">Guarda su Instagram ↗</a></div>`);
+    } else if ((m = url.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i))) {
+      const f = document.createElement('div'); f.className = 'frame';
+      const ifr = document.createElement('iframe'); ifr.className = 'yt'; ifr.loading = 'lazy'; ifr.allowFullscreen = true;
+      ifr.title = 'Video della prima edizione di Christmas in Piano';
+      ifr.src = `https://www.youtube-nocookie.com/embed/${m[1]}`;
+      f.appendChild(ifr); box.appendChild(f);
+    } else if (isHttp(url) && /\.(mp4|webm|mov)(\?|$)/i.test(url)) {
+      const f = document.createElement('div'); f.className = 'frame';
+      const v = document.createElement('video'); v.controls = true; v.playsInline = true; v.preload = 'metadata'; v.src = url;
+      f.appendChild(v); box.appendChild(f);
+    } else { return null; }
+    return box;
+  }
+
+  // ── PDF: visualizza (modale su desktop, nuova scheda su mobile) e scarica ──
+  function urlScarica(url, nome) {
+    if (url.indexOf('/storage/v1/object/public/') === -1) return url;
+    return url + (url.indexOf('?') === -1 ? '?' : '&') + 'download=' + encodeURIComponent((nome || 'Programma').replace(/[^\w\- ]+/g, '') + '.pdf');
+  }
+  function apriPdf(url, nome) {
+    if (!window.matchMedia('(min-width: 861px)').matches) { window.open(url, '_blank', 'noopener'); return; }
+    $('pdfm-title').textContent = nome;
+    $('pdfm-dl').href = urlScarica(url, nome);
+    $('pdfm-frame').src = url;
+    $('pdfm').classList.add('on');
+    $('pdfm-x').focus();
+  }
+  function chiudiPdf() { $('pdfm').classList.remove('on'); $('pdfm-frame').src = 'about:blank'; }
+  $('pdfm-x').addEventListener('click', chiudiPdf);
+  $('pdfm').addEventListener('click', e => { if (e.target === $('pdfm')) chiudiPdf(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') chiudiPdf(); });
+
+  function renderProgramma(cfg) {
+    const grid = $('prog-grid'); grid.innerHTML = '';
+    let n = 0;
+    [1, 2].forEach(i => {
+      const pdf = (cfg['christmas_prog' + i + '_pdf'] || '').trim();
+      if (!isHttp(pdf)) return;
+      n++;
+      const nome = (cfg['christmas_prog' + i + '_nome'] || '').trim() || ('Location ' + i);
+      const card = document.createElement('div'); card.className = 'prog';
+      card.innerHTML = '<div class="ico">🎹</div><div class="lab"></div><h3></h3><div class="btns"></div>';
+      card.querySelector('.lab').textContent = 'Location ' + i;
+      card.querySelector('h3').textContent = nome;
+      const btns = card.querySelector('.btns');
+      const v = document.createElement('button'); v.type = 'button'; v.className = 'btn-s'; v.textContent = 'Visualizza';
+      v.addEventListener('click', () => apriPdf(pdf, nome));
+      const d = document.createElement('a'); d.className = 'btn-s alt'; d.textContent = 'Scarica PDF'; d.href = urlScarica(pdf, nome); d.rel = 'noopener'; d.setAttribute('download', '');
+      btns.appendChild(v); btns.appendChild(d);
+      grid.appendChild(card);
+    });
+    $('sec-programma').style.display = n ? '' : 'none';
+  }
+
+  // ── Contenuti scritti/caricati dall'admin (sito_config) ──
+  async function caricaContenuti() {
+    let cfg = {};
+    try {
+      const url = `${SUPABASE_URL}/rest/v1/sito_config?select=chiave,valore&chiave=in.(${CHIAVI.join(',')})`;
+      const res = await fetch(url, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } });
+      if (res.ok) (await res.json()).forEach(r => { cfg[r.chiave] = r.valore; });
+    } catch (e) { console.warn('[christmas] contenuti non caricati', e); }
+
+    $('testo').textContent = cfg.christmas_testo || '';
+    const loc = (cfg.christmas_locandina || '').trim();
+    if (isHttp(loc)) {
+      const a = document.createElement('a'); a.href = loc; a.target = '_blank'; a.rel = 'noopener';
+      const img = document.createElement('img'); img.src = loc; img.alt = 'Locandina Christmas in Piano II edizione';
+      a.appendChild(img); $('poster').innerHTML = ''; $('poster').appendChild(a);
+      $('poster').style.display = ''; $('layout').classList.remove('no-poster');
+      const og = document.createElement('meta'); og.setAttribute('property', 'og:image'); og.content = loc; document.head.appendChild(og);
+    }
+    $('sec-intro').style.display = ($('testo').textContent.trim() || $('poster').style.display !== 'none') ? '' : 'none';
+    renderProgramma(cfg);
+    // testo "prima edizione": quello dell'admin, altrimenti quello predefinito
+    $('testo2').textContent = (cfg.christmas_testo2 || '').trim() || TESTO2_DEFAULT;
+    const video = creaVideo((cfg.christmas_video || '').trim() || VIDEO_DEFAULT);
+    $('video-wrap').innerHTML = '';
+    if (video) $('video-wrap').appendChild(video);
+    else { $('sec-rewind').querySelector('.rewind').style.gridTemplateColumns = '1fr'; }
+  }
+
+  // ── Logo/icone dal bucket "branding" (come la home), con fallback alle icone statiche ──
+  function branding() {
+    const base = SUPABASE_URL + '/storage/v1/object/public/branding/';
+    const t = new Image();
+    t.onload = () => {
+      $('logo').src = base + 'icon-512.png';
+      $('fm-favicon').href = base + 'icon-192.png'; $('fm-apple-icon').href = base + 'icon-192.png';
+    };
+    t.src = base + 'icon-192.png';
+  }
+
+  function mostraErrore(msg) { const s = $('status'); s.textContent = msg; s.className = 'status err'; }
+  function nascondiErrore() { $('status').className = 'status'; $('status').textContent = ''; }
+
+  function vaiAllaHome() { window.location.assign(HOME_URL); }
+
+  function mostraConferma(nome) {
+    $('form-wrap').style.display = 'none';
+    $('done').style.display = 'block';
+    $('done-msg').textContent = `Grazie ${nome.split(' ')[0]}! Ti contatteremo presto via email per confermare la tua esibizione.`;
+    $('card').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    let n = REDIRECT_SECONDI;
+    const aggiorna = () => { $('count').textContent = `Tra ${n} second${n === 1 ? 'o' : 'i'} tornerai alla home del sito…`; };
+    aggiorna();
+    const timer = setInterval(() => {
+      n--;
+      if (n <= 0) { clearInterval(timer); vaiAllaHome(); return; }
+      aggiorna();
+    }, 1000);
+  }
+
+  async function invia() {
+    const v = id => ($(id).value || '').trim();
+    const nome = v('nome'), livello = v('livello'), brano = v('brano'), email = v('email');
+    const telefono = v('telefono'), citta = v('citta'), descrizione = v('descrizione');
+    const eta = parseInt(v('eta'), 10);
+    nascondiErrore();
+
+    // Obbligatori: nome e cognome, età, livello, brano, email. Facoltativi: telefono, città, descrizione.
+    if (!nome || !livello || !brano || !email || !Number.isFinite(eta)) { mostraErrore('Compila i campi obbligatori: nome e cognome, età, livello, brano, email.'); return; }
+    if (eta < 3 || eta > 110) { mostraErrore('Inserisci un\'età valida.'); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { mostraErrore('Inserisci un\'email valida.'); return; }
+    if (telefono && (!/^[0-9+()\-.\s]{6,30}$/.test(telefono) || telefono.replace(/\D/g, '').length < 6)) { mostraErrore('Il numero di telefono non sembra valido (usa solo cifre, spazi, + e -).'); return; }
+    if (!$('privacy').checked) { mostraErrore('Per inviare devi accettare l\'informativa sulla privacy.'); return; }
+
+    const btn = $('submit'); const label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Invio in corso...';
+    try {
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/send-christmas-booking`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${SUPABASE_KEY}`, apikey: SUPABASE_KEY },
+        body: JSON.stringify({ nome, eta, email, telefono, citta, livello, descrizione, brano, website: $('website').value }),
+      });
+      const raw = await res.text(); let out = {};
+      try { out = JSON.parse(raw); } catch { /* non JSON */ }
+      if (!res.ok) {
+        console.error('[christmas] invio fallito', { http_status: res.status, risposta_grezza: raw });
+        mostraErrore(`Invio non riuscito: ${out.error || out.message || 'errore ' + res.status}`);
+        return;
+      }
+      $('form').reset();
+      mostraConferma(nome);
+    } catch (e) {
+      console.error('[christmas] errore di rete', e);
+      mostraErrore('Errore di rete: controlla la connessione e riprova.');
+    } finally {
+      btn.disabled = false; btn.textContent = label;
+    }
+  }
+
+  $('form').addEventListener('submit', e => { e.preventDefault(); invia(); });
+  caricaContenuti();
+  branding();
+})();
+</script>
+</body>
+</html>

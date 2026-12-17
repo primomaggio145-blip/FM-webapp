@@ -1025,7 +1025,11 @@
     <div class="panel" id="panel-christmas">
       <div class="panel-header">
         <h2>🎄 Christmas in Piano — II edizione</h2>
-        <p>Sezione "prenota la tua esibizione" del sito: scrivi il testo e carica la locandina. Il modulo di prenotazione arriva via email all'indirizzo indicato in Contatti &amp; Orari (“Email dove ricevere le richieste”). La sezione resta nascosta finché non la rendi visibile da <strong>Visibilità</strong>, dove puoi anche spostarla.</p>
+        <p>Testo, locandina, programmi PDF e video qui sotto compaiono nella <strong>pagina dedicata di prenotazione</strong> (<code>christmas.html</code>) e nella sezione "Christmas in Piano" della home, che rimanda a quella pagina. Il modulo arriva via email all'indirizzo indicato in Contatti &amp; Orari (“Email dove ricevere le richieste”). La pagina dedicata è sempre raggiungibile (usa il suo link per Instagram e i volantini); la sezione in home resta nascosta finché non la rendi visibile da <strong>Visibilità</strong>, dove puoi anche spostarla.</p>
+        <p style="margin-top:10px;">
+          <a href="christmas.html" target="_blank" rel="noopener" style="font-size:13px;color:#1a4fa0;font-weight:600;">Apri la pagina di prenotazione ↗</a>
+          <button type="button" onclick="copiaLinkChristmas()" style="margin-left:12px;padding:5px 12px;font-size:12px;border:1px solid #1a4fa0;background:#fff;color:#1a4fa0;border-radius:6px;cursor:pointer;">Copia link</button>
+        </p>
       </div>
       <div class="testi-form">
         <div class="section-card">
@@ -1045,6 +1049,41 @@
           <button class="btn-save" type="button" onclick="document.getElementById('xmas-file').click()" style="padding:10px 22px;">⬆ Carica locandina</button>
           <button type="button" id="xmas-rm" onclick="rimuoviLocandinaChristmas()" style="display:none;margin-left:8px;padding:10px 18px;border:1px solid #e74c3c;background:#fff;color:#e74c3c;border-radius:6px;cursor:pointer;">Rimuovi</button>
           <div style="font-size:11px;color:#999;margin-top:10px;">Immagine JPG/PNG. L'upload è immediato; le immagini molto pesanti vengono ridimensionate automaticamente.</div>
+        </div>
+        <div class="section-card">
+          <h3>📄 Programma — Location 1</h3>
+          <div class="form-group">
+            <label>Nome della location 1</label>
+            <input type="text" id="xmas-p1-nome" placeholder="es. Piazza Duomo" maxlength="80">
+          </div>
+          <div id="xmas-p1-info" style="font-size:12px;color:#999;margin-bottom:12px;">Nessun PDF caricato.</div>
+          <input type="file" id="xmas-p1-file" accept="application/pdf,.pdf" style="display:none" onchange="uploadProgrammaChristmas(1, this.files[0]); this.value='';">
+          <button class="btn-save" type="button" onclick="document.getElementById('xmas-p1-file').click()" style="padding:10px 22px;">⬆ Carica PDF</button>
+          <a id="xmas-p1-view" href="#" target="_blank" rel="noopener" style="display:none;margin-left:10px;font-size:13px;color:#1a4fa0;font-weight:600;">Apri PDF ↗</a>
+          <button type="button" id="xmas-p1-rm" onclick="rimuoviProgrammaChristmas(1)" style="display:none;margin-left:8px;padding:10px 18px;border:1px solid #e74c3c;background:#fff;color:#e74c3c;border-radius:6px;cursor:pointer;">Rimuovi</button>
+        </div>
+        <div class="section-card">
+          <h3>📄 Programma — Location 2</h3>
+          <div class="form-group">
+            <label>Nome della location 2</label>
+            <input type="text" id="xmas-p2-nome" placeholder="es. Piazza Duomo" maxlength="80">
+          </div>
+          <div id="xmas-p2-info" style="font-size:12px;color:#999;margin-bottom:12px;">Nessun PDF caricato.</div>
+          <input type="file" id="xmas-p2-file" accept="application/pdf,.pdf" style="display:none" onchange="uploadProgrammaChristmas(2, this.files[0]); this.value='';">
+          <button class="btn-save" type="button" onclick="document.getElementById('xmas-p2-file').click()" style="padding:10px 22px;">⬆ Carica PDF</button>
+          <a id="xmas-p2-view" href="#" target="_blank" rel="noopener" style="display:none;margin-left:10px;font-size:13px;color:#1a4fa0;font-weight:600;">Apri PDF ↗</a>
+          <button type="button" id="xmas-p2-rm" onclick="rimuoviProgrammaChristmas(2)" style="display:none;margin-left:8px;padding:10px 18px;border:1px solid #e74c3c;background:#fff;color:#e74c3c;border-radius:6px;cursor:pointer;">Rimuovi</button>
+        </div>
+        <div class="section-card">
+          <h3>🎬 Racconto e video della prima edizione</h3>
+          <div class="form-group">
+            <label>Testo "Rivivi la prima edizione" (diverso dal testo della sezione; se lo lasci vuoto il sito usa un testo predefinito)</label>
+            <textarea id="xmas-testo2" rows="6" placeholder="Lascia vuoto per usare il testo predefinito…"></textarea>
+          </div>
+          <div class="form-group">
+            <label>Link del video (Instagram reel/post, YouTube o file .mp4 — se vuoto: il reel dello scorso anno)</label>
+            <input type="url" id="xmas-video" placeholder="https://www.instagram.com/reel/DSnVCCKCmAm/">
+          </div>
         </div>
         <button class="btn-save" onclick="saveChristmas()" style="padding:13px 36px;">Salva Christmas in Piano</button>
       </div>
@@ -1422,7 +1461,12 @@ async function loadDataFromSupabase() {
     orari_note: cfg.contatti_orari_note || '', fb_url: cfg.fb_url || '#', ig_url: cfg.ig_url || '#',
     form_destinatario: cfg.contatti_form_destinatario || ''
   };
-  DATA.christmas = { testo: cfg.christmas_testo || '', locandina: cfg.christmas_locandina || '' }; // [FM-CHRISTMAS]
+  DATA.christmas = { // [FM-CHRISTMAS]
+    testo: cfg.christmas_testo || '', locandina: cfg.christmas_locandina || '',
+    testo2: cfg.christmas_testo2 || '', video: cfg.christmas_video || '',
+    prog1: { nome: cfg.christmas_prog1_nome || '', pdf: cfg.christmas_prog1_pdf || '' },
+    prog2: { nome: cfg.christmas_prog2_nome || '', pdf: cfg.christmas_prog2_pdf || '' },
+  };
   try { DATA.sezioni = JSON.parse(cfg.sezioni_visibili || '{}'); } catch(e) { DATA.sezioni = {}; }
   try { DATA.ordine  = JSON.parse(cfg.sezioni_ordine  || '[]'); } catch(e) { DATA.ordine  = []; }
   try { DATA.nav     = JSON.parse(cfg.nav_visibili    || '{}'); } catch(e) { DATA.nav  = {}; }
@@ -1560,6 +1604,12 @@ async function saveDataToSupabase() {
     { chiave: 'contatti_form_destinatario', valore: ct.form_destinatario || '' },
     { chiave: 'christmas_testo',       valore: (DATA.christmas && DATA.christmas.testo) || '' },
     { chiave: 'christmas_locandina',   valore: (DATA.christmas && DATA.christmas.locandina) || '' },
+    { chiave: 'christmas_testo2',      valore: (DATA.christmas && DATA.christmas.testo2) || '' },
+    { chiave: 'christmas_video',       valore: (DATA.christmas && DATA.christmas.video) || '' },
+    { chiave: 'christmas_prog1_nome',  valore: (DATA.christmas && DATA.christmas.prog1 && DATA.christmas.prog1.nome) || '' },
+    { chiave: 'christmas_prog1_pdf',   valore: (DATA.christmas && DATA.christmas.prog1 && DATA.christmas.prog1.pdf) || '' },
+    { chiave: 'christmas_prog2_nome',  valore: (DATA.christmas && DATA.christmas.prog2 && DATA.christmas.prog2.nome) || '' },
+    { chiave: 'christmas_prog2_pdf',   valore: (DATA.christmas && DATA.christmas.prog2 && DATA.christmas.prog2.pdf) || '' },
     { chiave: 'sezioni_visibili',   valore: JSON.stringify(DATA.sezioni || {}) },
     { chiave: 'sezioni_ordine',     valore: JSON.stringify(DATA.ordine || []) },
     { chiave: 'nav_visibili',       valore: JSON.stringify(DATA.nav || {}) },
@@ -1723,21 +1773,81 @@ function ensureOrdineChristmas() {
   const i = DATA.ordine.indexOf('concerti');
   if (i >= 0) DATA.ordine.splice(i + 1, 0, 'christmas'); else DATA.ordine.push('christmas');
 }
+function copiaLinkChristmas() {
+  const link = new URL('christmas.html', location.href).href;
+  const ok = () => showToast('✓ Link copiato: ' + link);
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(ok, () => prompt('Copia il link:', link));
+  else prompt('Copia il link:', link);
+}
+function christmasVuoto() { return { testo: '', locandina: '', testo2: '', video: '', prog1: { nome: '', pdf: '' }, prog2: { nome: '', pdf: '' } }; }
+function ensureChristmas() {
+  const v = christmasVuoto(); const c = DATA.christmas || {};
+  DATA.christmas = Object.assign(v, c, { prog1: Object.assign(v.prog1, c.prog1 || {}), prog2: Object.assign(v.prog2, c.prog2 || {}) });
+  return DATA.christmas;
+}
 function loadChristmas() {
-  if (!DATA.christmas) DATA.christmas = { testo: '', locandina: '' };
-  document.getElementById('xmas-testo').value = DATA.christmas.testo || '';
+  const c = ensureChristmas();
+  document.getElementById('xmas-testo').value = c.testo || '';
+  document.getElementById('xmas-testo2').value = c.testo2 || '';
+  document.getElementById('xmas-video').value = c.video || '';
+  [1, 2].forEach(n => { document.getElementById('xmas-p' + n + '-nome').value = c['prog' + n].nome || ''; });
   aggiornaAnteprimaChristmas();
 }
+// Legge tutti i campi di testo del pannello (così nessun upload fa perdere quello che stai scrivendo)
+function raccogliChristmas() {
+  const c = ensureChristmas();
+  c.testo = document.getElementById('xmas-testo').value;
+  c.testo2 = document.getElementById('xmas-testo2').value;
+  c.video = document.getElementById('xmas-video').value.trim();
+  [1, 2].forEach(n => { c['prog' + n].nome = document.getElementById('xmas-p' + n + '-nome').value.trim(); });
+  return c;
+}
 function aggiornaAnteprimaChristmas() {
-  const url = (DATA.christmas && DATA.christmas.locandina) || '';
+  const c = ensureChristmas();
+  const url = c.locandina || '';
   document.getElementById('xmas-prev-wrap').style.display = url ? '' : 'none';
   document.getElementById('xmas-prev-empty').style.display = url ? 'none' : '';
   document.getElementById('xmas-rm').style.display = url ? '' : 'none';
   if (url) document.getElementById('xmas-prev').src = url;
+  [1, 2].forEach(n => {
+    const pdf = c['prog' + n].pdf || '';
+    document.getElementById('xmas-p' + n + '-info').textContent = pdf ? ('✓ PDF caricato: ' + decodeURIComponent(pdf.split('/').pop().split('?')[0])) : 'Nessun PDF caricato.';
+    const v = document.getElementById('xmas-p' + n + '-view'); v.style.display = pdf ? '' : 'none'; if (pdf) v.href = pdf;
+    document.getElementById('xmas-p' + n + '-rm').style.display = pdf ? '' : 'none';
+  });
 }
 async function saveChristmas() {
-  if (!DATA.christmas) DATA.christmas = { testo: '', locandina: '' };
-  DATA.christmas.testo = document.getElementById('xmas-testo').value;
+  raccogliChristmas();
+  await saveData();
+}
+async function uploadProgrammaChristmas(n, file) {
+  if (!file) return;
+  if (!db) { showToast('Supabase non connesso', true); return; }
+  if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) { showToast('Seleziona un file PDF', true); return; }
+  if (file.size > 20 * 1024 * 1024) { showToast('PDF troppo grande (max 20 MB)', true); return; }
+  showToast('Caricamento programma in corso...');
+  try {
+    const path = `christmas/programma-${n}-${Date.now()}.pdf`;
+    const { error: upErr } = await db.storage.from('social-media').upload(path, file, {
+      cacheControl: '3600', upsert: true, contentType: 'application/pdf',
+    });
+    if (upErr) throw upErr;
+    const { data: pub } = db.storage.from('social-media').getPublicUrl(path);
+    const c = raccogliChristmas();
+    c['prog' + n].pdf = pub.publicUrl;
+    aggiornaAnteprimaChristmas();
+    await saveData();
+    showToast('✓ Programma caricato');
+  } catch (e) {
+    console.error(e);
+    showToast('Errore upload: ' + (e.message || e) + ' (il bucket social-media deve accettare i PDF)', true);
+  }
+}
+async function rimuoviProgrammaChristmas(n) {
+  if (!confirm('Rimuovere il PDF della location ' + n + ' dal sito?')) return;
+  const c = raccogliChristmas();
+  c['prog' + n].pdf = '';
+  aggiornaAnteprimaChristmas();
   await saveData();
 }
 // Ridimensiona le immagini pesanti (> 1,5 MB) a max 1800 px in JPEG, per non appesantire il sito
@@ -1772,9 +1882,8 @@ async function uploadLocandinaChristmas(file) {
     });
     if (upErr) throw upErr;
     const { data: pub } = db.storage.from('social-media').getPublicUrl(path);
-    if (!DATA.christmas) DATA.christmas = { testo: '', locandina: '' };
-    DATA.christmas.locandina = pub.publicUrl;
-    DATA.christmas.testo = document.getElementById('xmas-testo').value; // non perdere il testo in corso di scrittura
+    const c = raccogliChristmas(); // non perdere i testi in corso di scrittura
+    c.locandina = pub.publicUrl;
     aggiornaAnteprimaChristmas();
     await saveData();
     showToast('✓ Locandina caricata');
@@ -1785,8 +1894,8 @@ async function uploadLocandinaChristmas(file) {
 }
 async function rimuoviLocandinaChristmas() {
   if (!confirm('Rimuovere la locandina dal sito?')) return;
-  DATA.christmas.locandina = '';
-  DATA.christmas.testo = document.getElementById('xmas-testo').value;
+  const c = raccogliChristmas();
+  c.locandina = '';
   aggiornaAnteprimaChristmas();
   await saveData();
 }
