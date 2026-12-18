@@ -309,11 +309,6 @@
   .xmas-poster img { width: 100%; height: auto; display: block; box-shadow: 0 14px 40px rgba(18,58,122,0.22); border-radius: 4px; }
   .xmas-testo { color: var(--text); font-size: 1rem; line-height: 1.8; white-space: pre-line; margin-bottom: 28px; }
   .xmas-testo:empty { display: none; }
-  .xmas-prog { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 22px; }
-  .xmas-prog .pc { background: var(--white); border-top: 3px solid var(--blue); padding: 16px 14px; text-align: center; box-shadow: 0 4px 16px rgba(18,58,122,0.1); }
-  .xmas-prog .pc b { display: block; font-family: 'Oswald', sans-serif; letter-spacing: 0.06em; text-transform: uppercase; color: var(--blue-dark); margin-bottom: 10px; }
-  .xmas-prog .pc a { display: inline-block; margin: 3px 4px; padding: 7px 14px; font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; text-decoration: none; border: 1px solid var(--blue); color: var(--blue); }
-  .xmas-prog .pc a.p { background: var(--blue); color: var(--white); }
   .xmas-cta { background: var(--offwhite); border-top: 4px solid var(--red); padding: 28px; text-align: center; }
   .xmas-cta p { font-size: 0.85rem; color: var(--gray); margin-top: 12px; }
   @media (max-width: 900px) {
@@ -769,7 +764,7 @@
     <li id="nav-complementari"><a onclick="scrollToSection('complementari')">Complementari</a></li>
     <li id="nav-attivita"><a onclick="scrollToSection('attivita')">Attività</a></li>
     <li id="nav-concerti"><a onclick="scrollToSection('concerti')">Concerti</a></li>
-    <li id="nav-christmas" style="display:none"><a onclick="scrollToSection('christmas')">Christmas in Piano</a></li>
+    <li id="nav-christmas" style="display:none"><a href="christmas.html">Christmas in Piano</a></li>
     <li id="nav-social"><a onclick="scrollToSection('social')">Gallery</a></li>
     <li id="nav-contatti"><a onclick="scrollToSection('contatti')">Contatti</a></li>
     <li id="nav-area"><a class="btn-accedi" onclick="scrollToSection('area-riservata')">Area Riservata</a></li>
@@ -786,7 +781,7 @@
   <a id="mnav-complementari" onclick="scrollToSection('complementari'); closeMobileMenu()">Complementari</a>
   <a id="mnav-attivita" onclick="scrollToSection('attivita'); closeMobileMenu()">Attività</a>
   <a id="mnav-concerti" onclick="scrollToSection('concerti'); closeMobileMenu()">Concerti</a>
-  <a id="mnav-christmas" style="display:none" onclick="scrollToSection('christmas'); closeMobileMenu()">Christmas in Piano</a>
+  <a id="mnav-christmas" style="display:none" href="christmas.html">Christmas in Piano</a>
   <a id="mnav-social" onclick="scrollToSection('social'); closeMobileMenu()">Gallery</a>
   <a id="mnav-contatti" onclick="scrollToSection('contatti'); closeMobileMenu()">Contatti</a>
   <a onclick="scrollToSection('area-riservata'); closeMobileMenu()">Area Riservata</a>
@@ -1096,7 +1091,6 @@
     <div class="xmas-poster" id="xmas-poster" style="display:none"></div>
     <div class="xmas-body">
       <div class="xmas-testo" id="xmas-testo"></div>
-      <div class="xmas-prog" id="xmas-prog" style="display:none"></div>
       <div class="xmas-cta">
         <a class="btn-primary" id="xmas-cta-btn" href="christmas.html" style="display:inline-block;text-decoration:none;">Prenota la tua esibizione</a>
         <p id="xmas-cta-note">Ti si apre una pagina dedicata: bastano pochi minuti.</p>
@@ -1877,22 +1871,6 @@
     const aperte = cfg.christmas_prenotazioni !== 'false';
     if (el('xmas-cta-btn')) el('xmas-cta-btn').textContent = aperte ? 'Prenota la tua esibizione' : "Vai all'evento";
     if (el('xmas-cta-note')) el('xmas-cta-note').textContent = aperte ? 'Ti si apre una pagina dedicata: bastano pochi minuti.' : 'Programma, locandina e video dell\'evento in una pagina dedicata.';
-    // programmi PDF delle due location (testo e link inseriti con textContent/href: nessun HTML dall'esterno)
-    const prog = el('xmas-prog'); if (prog) {
-      prog.innerHTML = ''; let n = 0;
-      [1, 2].forEach(i => {
-        const pdf = (cfg['christmas_prog' + i + '_pdf'] || '').trim();
-        if (!/^https?:\/\//i.test(pdf)) return; n++;
-        const nome = (cfg['christmas_prog' + i + '_nome'] || '').trim() || ('Location ' + i);
-        const dl = pdf.indexOf('/storage/v1/object/public/') === -1 ? pdf : pdf + (pdf.indexOf('?') === -1 ? '?' : '&') + 'download=' + encodeURIComponent(nome.replace(/[^\w\- ]+/g, '') + '.pdf');
-        const box = document.createElement('div'); box.className = 'pc';
-        const b = document.createElement('b'); b.textContent = '🎹 Programma · ' + nome; box.appendChild(b);
-        const v = document.createElement('a'); v.className = 'p'; v.href = pdf; v.target = '_blank'; v.rel = 'noopener'; v.textContent = 'Visualizza';
-        const d = document.createElement('a'); d.href = dl; d.rel = 'noopener'; d.textContent = 'Scarica PDF';
-        box.appendChild(v); box.appendChild(d); prog.appendChild(box);
-      });
-      prog.style.display = n ? '' : 'none';
-    }
     const url = (cfg.christmas_locandina || '').trim();
     if (/^https?:\/\//i.test(url)) {
       poster.innerHTML = '';
