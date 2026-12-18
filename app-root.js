@@ -942,7 +942,7 @@ function App() {
           const myId   = curUser.allievoId;
           const myNome = (curUser.nome||'').toLowerCase().trim();
           let match = false;
-          if (isColl(l)) {
+          if (isColl(l) || l.tipo === 'riunione') {   // [FM-RIUNIONE] allievi convocati
             match = (l.students||[]).some(function(s){
               if (!s) return false;
               if (myId != null && s.id != null && String(s.id) === String(myId)) return true;
@@ -959,15 +959,17 @@ function App() {
           const myNome   = (curUser.nome||'').toLowerCase().trim();
           const lTeacher = (l.teacher||'').toLowerCase().trim();
           // [FM-COLL-CONVOCATI] anche i docenti convocati alla collettiva ricevono il promemoria
-          const _convocato = isColl(l) && fmDocenteConvocato(l, curUser.docenteId, curUser.nome);
+          const _convocato = (isColl(l) || l.tipo === 'riunione') && fmDocenteConvocato(l, curUser.docenteId, curUser.nome);
           if (!_convocato && !(myNome && lTeacher && lTeacher === myNome)) return;
         }
         // admin vede tutte (nessun filtro: per l'admin il reminder è un riepilogo di
         // tutte le lezioni della scuola, non legato a una singola lezione personale)
 
         _reminderSent.add(key);
-        const titolo  = `⏰ Lezione tra 1 ora`;
-        const testo   = (l.tipo==='collettivo'
+        const titolo  = l.tipo==='riunione' ? `⏰ Riunione tra 1 ora` : `⏰ Lezione tra 1 ora`;
+        const testo   = (l.tipo==='riunione'
+          ? `Riunione alle ${l.hour}${l.room ? ' · ' + l.room : ''}`
+          : l.tipo==='collettivo'
           ? `${l.courseName||'Lezione collettiva'} alle ${l.hour}`
           : `${l.instrument||'Lezione'} con ${l.teacher||''} alle ${l.hour}`);
 
@@ -3668,7 +3670,7 @@ const NotificheView = ({ notifiche: propNotifiche, setNotifiche, ruolo, appUser,
     // hanno un loro stato e sono gestite nella tab Recuperi: non sono "senza presenza".
     const _daRecuperare = function(l){ return l.inRecupero === true || l.attendance === 'in_recupero'; };
     const senzaPresenza = mieLessons.filter(function(l){
-      return l.date && l.date < todayStr && !l.attendance && l.attendance !== 'recuperata' && l.attendance !== 'recupero' && !_daRecuperare(l);
+      return l.date && l.date < todayStr && l.tipo !== 'riunione' && !l.attendance && l.attendance !== 'recuperata' && l.attendance !== 'recupero' && !_daRecuperare(l);
     });
     if (senzaPresenza.length > 0) {
       results.push({ id:'__live_senza_presenza__', letto:false, destinatario_ruolo:myRuolo, tipo:'avviso_presenza',
@@ -3713,7 +3715,7 @@ const NotificheView = ({ notifiche: propNotifiche, setNotifiche, ruolo, appUser,
       };
       const conteggioPerAllievo = {};
       allLessons.forEach(function(l) {
-        if (l.tipo === 'collettivo' || l.tipo === 'prova' || l.tipo === 'sala_prove' || l.tipo === 'recupero') return;
+        if (l.tipo === 'collettivo' || l.tipo === 'prova' || l.tipo === 'sala_prove' || l.tipo === 'recupero' || l.tipo === 'riunione') return;
         if (l.attendance === 'recuperata') return;
         if (!l.date) return;
         const parts = (l.date||'').split('-').map(Number);

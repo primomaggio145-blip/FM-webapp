@@ -641,6 +641,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
   const lezioniMese = (d, m, y) => lessons.filter(l => {
     if(l.attendance === 'recuperata') return false;
     if(isProva(l)) return false;
+    if(l.tipo === 'riunione') return false;   // [FM-RIUNIONE] nessun compenso, nemmeno ai convocati
     if(!(matchTeacher(d, l.teacher) || fmProvaConcertoDelDocente(l, d.id))) return false;   // [FM-PROVE-COMPENSO] prove concerto: pagate anche ai convocati
     const att = l.attendance || '';
     if(att !== 'presente' && att !== 'assente' && att !== 'recupero' && att !== 'non_recuperata') return false;

@@ -3284,7 +3284,7 @@ function calcolaReportLezioni({ lessons, students, config, anniScolastici, mese,
     if (!l.date) return;
     const rif = meseRiferimentoLezione(l);
     if (!rif || rif.y!==anno || rif.m!==mese) return;
-    if (l.tipo==='prova'||l.tipo==='sala_prove'||l.tipo==='recupero') return;
+    if (l.tipo==='prova'||l.tipo==='sala_prove'||l.tipo==='recupero'||l.tipo==='riunione') return;
     const lid = l.id!=null ? String(l.id) : `${l.date}|${l.hour}|${l.student||l.studentId||l.courseId||''}`;
     if (lezioniGiaContate.has(lid)) return;
     lezioniGiaContate.add(lid);
@@ -4052,7 +4052,7 @@ const ReportPagamentiAllievi = ({ students, entrate, anniDisp, annoSel, setAnnoS
   const inizioAS = Number(annoSel)*100 + 9, fineAS = (Number(annoSel)+1)*100 + 8;
   const primaLezPerId = new Map(), primaLezPerNome = new Map();
   (lessons||[]).forEach(l => {
-    if (!l || l.tipo==='prova' || l.tipo==='sala_prove') return;
+    if (!l || l.tipo==='prova' || l.tipo==='sala_prove' || l.tipo==='riunione') return;
     const k = chiaveMeseReport(l.date);
     if (k==null || k<inizioAS || k>fineAS) return;
     const upd = (map, key) => { if (key==null || key==='') return; const prev = map.get(key); if (prev==null || k<prev) map.set(key, k); };
@@ -5353,7 +5353,7 @@ function stessaSerieCollettiva(a, b) {
 const _isRecuperoRow = l => !!l && (l.tipo === 'recupero' || l.attendance === 'recupero'
   || /^\s*(?:🔄\s*)?Recupero del\s/i.test(l.notes || ''));
 function fmEscludiDaConteggioPacchetto(l) {
-  return !!l && (l.isLezioneExtra === true || isProva(l) || isSalaProve(l) || _isRecuperoRow(l));
+  return !!l && (l.isLezioneExtra === true || isProva(l) || isSalaProve(l) || isRiunione(l) || _isRecuperoRow(l));
 }
 // [FM-EXTRA-RECUPERO] Lezione in stato "DA RECUPERARE": non è stata svolta (verrà recuperata a parte),
 // quindi NON deve valere come lezione del mese ai fini della soglia/extra, né come extra "da pagare".
@@ -5793,6 +5793,11 @@ function contaLezioniCollettiveReali(nome, studentId, lessons, dataInizio, dataF
 }
 const isProva     = l => _optionalChain([l, 'optionalAccess', _47 => _47.tipo]) === "prova";
 const isSalaProve = l => _optionalChain([l, 'optionalAccess', _47b => _47b.tipo]) === "sala_prove";
+// [FM-RIUNIONE] Riunione: docenti e allievi convocati, nessun compenso, nessuna presenza/argomenti/esercizi, solo NOTE.
+const isRiunione  = l => !!l && l.tipo === "riunione";
+const RIUNIONE_HEX = "#be185d";
+const fmNConvocatiRiunione = l => ((l && l.docentiConvocati) || []).length + ((l && l.students) || []).length + (l && l.teacher ? 1 : 0);
+const fmTitoloRiunione = l => "Riunione" + (fmNConvocatiRiunione(l) ? " · " + fmNConvocatiRiunione(l) + " convocati" : "");
 // [FM-SALA-NOME] Nome di chi ha prenotato la sala (allievo/docente/richiedente) — vuoto se anonimo
 const salaNome = l => String((l && (l.nomeSala || l.richiedente || l.student)) || "").trim();
 
@@ -5942,6 +5947,7 @@ const lessonHex = (l, courses) => {
   if (l && l._isGcalExternal) return "#94a3b8";
   if (l && l._isConcertoGiorno) return C.gold;   // [FM-CONCERTO-GIORNO]
   if (isProva(l)) return C.teal;
+  if (isRiunione(l)) return RIUNIONE_HEX;
   if (isSalaProve(l)) return C.orange2;
   const corso = corsoDellaLezione(l, courses);
   if (corso && corso.colore) return corso.colore;
@@ -6292,6 +6298,7 @@ function trovaConflittiOrario(lezione, tutteLeLezioni) {
     if (l.id === lezione.id || l.date !== lezione.date || !l.hour) return false;
     if (fmLezioneLiberaSlot(l)) return false;
     if (isSalaProve(l) || isSalaProve(lezione)) return false; // la sala prove ha una gestione conflitti propria
+    if (isRiunione(l) || isRiunione(lezione)) return false;   // [FM-RIUNIONE] le riunioni non generano conflitti
     const lInizio = new Date(`${l.date}T${oraCompleta(l.hour)}`);
     if (isNaN(lInizio.getTime())) return false;
     const lFine = new Date(lInizio.getTime() + (Number(l.durata) || 45) * 60000);
@@ -6943,7 +6950,7 @@ const INIT_LESSONS = (() => {
 // isLezionePagabile è la regola unica usata anche dalla Dashboard del docente (stessa logica di lezioniMese).
 const PRESENZE_PAGATE = ['presente','assente','recupero','non_recuperata'];
 const PRESENZE_SVOLTE = ['presente','assente','recupero'];
-const isLezionePagabile = (l) => !isProva(l) && PRESENZE_PAGATE.includes((l.attendance||'').toLowerCase());
+const isLezionePagabile = (l) => !isProva(l) && !isRiunione(l) && PRESENZE_PAGATE.includes((l.attendance||'').toLowerCase());
 const isLezioneSvolta   = (l) => PRESENZE_SVOLTE.includes((l.attendance||'').toLowerCase());
 
 // [FM-DUPLICA-LEZIONE] bozza per "DUPLICA": mantiene docente, aula, allievo, corso, durata, ricorrenza,
@@ -7669,6 +7676,7 @@ const LessonPill = ({ lesson, onClick, compact=false, courses, onInfoHover }) =>
         let label = "";
         if(lesson.tipo==="collettivo") label = lesson.hour + " · " + fmCollNome(lesson, "Collettiva");
         else if(lesson.tipo==="prova") label = lesson.hour + " · Prova";
+        else if(lesson.tipo==="riunione") label = lesson.hour + " · Riunione";
         else if(lesson.tipo==="sala_prove") label = lesson.hour + " · Sala Prove";
         else if(isRecuperoFissato(lesson)) label = lesson.hour + " · " + recuperoDelLabel(lesson, compact);
         else label = lesson.hour + " · " + (lesson.student||"").split(" ")[0];
@@ -7691,6 +7699,9 @@ const LessonPill = ({ lesson, onClick, compact=false, courses, onInfoHover }) =>
                 , lesson.iscritto ? " \u2713" : ""
               )
             )
+            , lesson.tipo==="riunione" && (
+              React.createElement('span', { style: {fontSize:9, color:RIUNIONE_HEX, fontWeight:700, textTransform:"uppercase", flexShrink:0} }, "●", fmNConvocatiRiunione(lesson))
+            )
             , lesson.tipo==="sala_prove" && (
               React.createElement('span', { style: {fontSize:9, color:C.orange2, fontWeight:700, textTransform:"uppercase", flexShrink:0} }
                 , lesson.stato==="in_attesa" ? "⏳" : "🤘"
@@ -7711,6 +7722,8 @@ const LessonPill = ({ lesson, onClick, compact=false, courses, onInfoHover }) =>
           ? (lesson.students||[]).length + " allievi"
           : lesson.tipo==="prova"
           ? (lesson.instrument||"") + (lesson.phone ? " \u00b7 " + lesson.phone : "")
+          : lesson.tipo==="riunione"
+          ? fmNConvocatiRiunione(lesson) + " convocati"
           : lesson.tipo==="sala_prove"
           ? salaNome(lesson) + (lesson.oraFine ? " → "+(lesson.oraFine||"").slice(0,5) : "")
           : isRecuperoFissato(lesson) ? (lesson.student||"")
@@ -7918,7 +7931,7 @@ const LessonDetailModal = ({ lesson:_lessonRawLDM, lessons:_lessonsLDM, prevLess
   const _alertPresenza = (() => {
     if (!(role === 'admin' || role === 'docente')) return null;
     if (!lesson || !lesson.date) return null;
-    if (lesson.attendance === 'recuperata' || lesson.tipo === 'recupero' || lesson.tipo === 'sala_prove') return null;
+    if (lesson.attendance === 'recuperata' || lesson.tipo === 'recupero' || lesson.tipo === 'sala_prove' || lesson.tipo === 'riunione') return null;
     const _oggiISO = yyyymmdd(new Date());
     if (lesson.date > _oggiISO) return null;
     if (lesson.date === _oggiISO) {
@@ -7957,6 +7970,68 @@ const LessonDetailModal = ({ lesson:_lessonRawLDM, lessons:_lessonsLDM, prevLess
     );
   })();
 
+  // [FM-RIUNIONE] dettaglio dedicato: nessun argomento/esercizi/presenze, solo convocati e NOTE
+  if (lesson.tipo === 'riunione') {
+    const _docList = (window.__FM_DATA__ && window.__FM_DATA__.docenti) || [];
+    const _convDoc = fmConvocatiIds(lesson).map(id => { const d = _docList.find(x => String(x.id) === String(id)); return d ? (d.nome || d.name || d.teacherKey) : null; }).filter(Boolean);
+    const _convAll = (lesson.students || []).map(s => s && s.name).filter(Boolean);
+    const _chip = (txt, k) => React.createElement('span', { key: k, style: { fontSize:12, padding:'3px 10px', borderRadius:12, background:RIUNIONE_HEX+'14', color:RIUNIONE_HEX, border:'1px solid '+RIUNIONE_HEX+'40' } }, txt);
+    const _box = (titolo, kids) => React.createElement('div', { style: { padding:'12px 14px', background:C.bg, borderRadius:8, border:'1px solid '+C.border } }
+      , React.createElement('div', { style: { fontSize:10, color:C.textMuted, letterSpacing:'0.06em', textTransform:'uppercase', marginBottom:8 } }, titolo)
+      , kids);
+    return (
+      React.createElement(Modal, { title: "Dettaglio riunione", onClose: onClose,
+        footer: React.createElement('div', { style: {padding:"14px 22px", display:"flex", justifyContent:"space-between", alignItems:"center"}}
+          , canEdit ? (
+            React.createElement(React.Fragment, null
+              , React.createElement(Btn, { danger: true, onClick: onDelete }, React.createElement(Ic, { n: "trash", size: 14, stroke: C.red }), "Elimina")
+              , React.createElement(Btn, { variant: "secondary", onClick: onEdit }, React.createElement(Ic, { n: "edit", size: 14, stroke: C.textMuted }), "Modifica")
+            )
+          ) : (
+            React.createElement('div', { style: {display:"flex",alignItems:"center",gap:8,color:C.textDim,fontSize:12,width:"100%",justifyContent:"center"}}
+              , React.createElement(Ic, { n: "lock", size: 14, stroke: C.textDim}), "Solo docenti e amministratori possono modificare le riunioni"
+            )
+          )
+        ) }
+        , React.createElement('div', { style: {padding:22, display:"flex", flexDirection:"column", gap:16} }
+          , React.createElement('div', { style: {display:"flex", gap:14, alignItems:"center"} }
+            , React.createElement('div', { style: {width:46, height:46, borderRadius:10, background:RIUNIONE_HEX+'18', border:'1px solid '+RIUNIONE_HEX+'40', display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0} }
+              , React.createElement(Ic, { n: "group", size: 20, stroke: RIUNIONE_HEX }))
+            , React.createElement('div', { style: {flex:1} }
+              , React.createElement('div', { style: {fontSize:17, fontWeight:600, fontFamily:"'Oswald',sans-serif", color:RIUNIONE_HEX} }, "Riunione")
+              , lesson.teacher && React.createElement('div', { style: {fontSize:13, color:C.textMuted, marginTop:2} }, "Organizzata da ", lesson.teacher)
+            )
+            , React.createElement('span', { style: {background:RIUNIONE_HEX+'15',color:RIUNIONE_HEX,border:'1px solid '+RIUNIONE_HEX+'40',borderRadius:4,padding:"2px 8px",fontSize:11,fontWeight:500,letterSpacing:"0.04em",textTransform:"uppercase",whiteSpace:"nowrap"} }, "Senza compenso")
+          )
+          , React.createElement('div', { className: "info-grid" }
+            , [
+              {icon:"cal",   label:"Data",    value:fmtFull(new Date(lesson.date+"T00:00:00"))},
+              {icon:"clock", label:"Orario",  value:lesson.hour + (lesson.durata ? " · " + lesson.durata + " min" : "")},
+              {icon:"music", label:"Sala",    value:lesson.room || "—"},
+            ].map(r => (
+              React.createElement('div', { key: r.label, style: {display:"flex", gap:8, padding:"10px 12px", background:C.bg, borderRadius:8, border:`1px solid ${C.border}`} }
+                , React.createElement(Ic, { n: r.icon, size: 14, stroke: C.textMuted })
+                , React.createElement('div', null
+                  , React.createElement('div', { style: {fontSize:10, color:C.textMuted, letterSpacing:"0.06em", textTransform:"uppercase"} }, r.label)
+                  , React.createElement('div', { style: {fontSize:13, marginTop:2} }, r.value)
+                )
+              )
+            ))
+          )
+          , _box("Docenti convocati (" + _convDoc.length + ")", _convDoc.length
+              ? React.createElement('div', { style: {display:'flex', gap:6, flexWrap:'wrap'} }, _convDoc.map((n, i) => _chip(n, 'd'+i)))
+              : React.createElement('div', { style: {fontSize:12, color:C.textDim} }, "Nessun altro docente convocato"))
+          , _box("Allievi convocati (" + _convAll.length + ")", _convAll.length
+              ? React.createElement('div', { style: {display:'flex', gap:6, flexWrap:'wrap'} }, _convAll.map((n, i) => _chip(n, 'a'+i)))
+              : React.createElement('div', { style: {fontSize:12, color:C.textDim} }, "Nessun allievo convocato"))
+          , _box("Note — temi della riunione", lesson.notes
+              ? React.createElement('div', { style: {fontSize:13, color:C.text, whiteSpace:'pre-wrap', lineHeight:1.5} }, lesson.notes)
+              : React.createElement('div', { style: {fontSize:12, color:C.textDim} }, "Nessuna nota"))
+        )
+      )
+    );
+  }
+
   return (
     React.createElement(Modal, { title: "Dettaglio lezione" , onClose: onClose,
       footer: React.createElement('div', { style: {padding:"14px 22px", display:"flex", justifyContent:"space-between", alignItems:"center"}}
@@ -7965,7 +8040,7 @@ const LessonDetailModal = ({ lesson:_lessonRawLDM, lessons:_lessonsLDM, prevLess
             , React.createElement(Btn, { danger: true, onClick: onDelete, __self: this, __source: {fileName: _jsxFileName, lineNumber: 4753}}, React.createElement(Ic, { n: "trash", size: 14, stroke: C.red, __self: this, __source: {fileName: _jsxFileName, lineNumber: 4753}}), "Elimina")
             , React.createElement('div', { style: {display:"flex", gap:8, alignItems:"center"} }
               // [FM-DUPLICA-LEZIONE] solo admin (il docente non può scegliere data/ora); individuali e collettive, non le prove
-              , (onDuplicate && role === 'admin' && lesson.tipo !== 'prova') && React.createElement(Btn, { variant: "secondary", onClick: onDuplicate }, React.createElement(Ic, { n: "copy", size: 14, stroke: C.textMuted }), "DUPLICA")
+              , (onDuplicate && role === 'admin' && lesson.tipo !== 'prova' && lesson.tipo !== 'riunione') && React.createElement(Btn, { variant: "secondary", onClick: onDuplicate }, React.createElement(Ic, { n: "copy", size: 14, stroke: C.textMuted }), "DUPLICA")
               , React.createElement(Btn, { variant: "secondary", onClick: onEdit, __self: this, __source: {fileName: _jsxFileName, lineNumber: 4754}}, React.createElement(Ic, { n: "edit", size: 14, stroke: C.textMuted, __self: this, __source: {fileName: _jsxFileName, lineNumber: 4754}}), "Modifica")
             )
           )
@@ -9087,7 +9162,7 @@ const DayView = ({ date, lessons, onSelect, isMobile, config, courses, perAula, 
   // Card di una lezione. isMobile è un parametro: nelle colonne per aula si usa il layout compatto.
   const cardDi = (l, isMobile) => {
         const hex = lessonHex(l, courses);
-        const dotHex = l.inRecupero && !l.attendance ? '#f59e0b' : attHex(l.attendance);
+        const dotHex = isRiunione(l) ? null : (l.inRecupero && !l.attendance ? '#f59e0b' : attHex(l.attendance));
 
         // ── [FM-COLL-INFO] collettiva di un altro docente: semitrasparente, sola lettura ──
         if (l._isCollInfo) {
@@ -9172,11 +9247,13 @@ const DayView = ({ date, lessons, onSelect, isMobile, config, courses, perAula, 
                 , React.createElement('div', {style:{display:"flex", alignItems:"center", justifyContent:"space-between", gap:8}}
                   , React.createElement('div', {style:{display:"flex", alignItems:"center", gap:8}}
                     , React.createElement('div', {style:{width:28, height:28, borderRadius:6, background:`${hex}18`, border:`1px solid ${hex}30`, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0}}
-                      , React.createElement(Ic, {n: isColl(l) ? "group" : isProva(l) ? "user" : "music", size:14, stroke:hex})
+                      , React.createElement(Ic, {n: (isColl(l) || isRiunione(l)) ? "group" : isProva(l) ? "user" : "music", size:14, stroke:hex})
                     )
                     , React.createElement('div', {style:{fontSize:12, color:hex, fontWeight:700}}, (l.hour||"").slice(0,5))
                     , l.tipo==="collettivo"
                       ? React.createElement('span',{style:{fontSize:11,background:`${hex}15`,color:hex,border:`1px solid ${hex}40`,borderRadius:4,padding:"1px 6px",letterSpacing:"0.04em"}},l._isConcertoGiorno ? "Concerto · tutto il giorno" : "Collettiva")
+                      : isRiunione(l)
+                      ? React.createElement('span',{style:{fontSize:11,background:`${hex}15`,color:hex,border:`1px solid ${hex}40`,borderRadius:4,padding:"1px 6px",letterSpacing:"0.04em"}},"Riunione")
                       : null
                   )
                   , attBadgeEl
@@ -9210,7 +9287,7 @@ const DayView = ({ date, lessons, onSelect, isMobile, config, courses, perAula, 
                         )
                       )
                       , React.createElement('div',{style:{display:"flex",alignItems:"center",gap:6,marginBottom:2,flexWrap:"wrap"}}
-                        , React.createElement('span',{style:{fontSize:14,fontWeight:600,color:C.text}},l.student || (l.nuovoIscritto ? (l.contactName || "🆕 Nuovo iscritto") : ""))
+                        , React.createElement('span',{style:{fontSize:14,fontWeight:600,color:C.text}},(isRiunione(l) ? fmTitoloRiunione(l) : (l.student || (l.nuovoIscritto ? (l.contactName || "🆕 Nuovo iscritto") : ""))))
                         , React.createElement('span',{style:{fontSize:12,color:hex}},l.instrument)
                         , l.recurrence !== "Nessuna" && React.createElement(Ic,{n:"repeat",size:11,stroke:C.textDim})
                         , dotHex && React.createElement('div',{style:{width:6,height:6,borderRadius:"50%",background:dotHex,flexShrink:0}})
@@ -9226,7 +9303,7 @@ const DayView = ({ date, lessons, onSelect, isMobile, config, courses, perAula, 
               React.createElement(React.Fragment, null
                 , React.createElement('div', { style: {width:52, flexShrink:0, textAlign:"center", paddingTop:2}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 4793}}
                   , React.createElement('div', { style: {width:36, height:36, borderRadius:8, background:`${hex}18`, border:`1px solid ${hex}30`, display:"flex", alignItems:"center", justifyContent:"center", margin:"0 auto 4px"}},
-                    React.createElement(Ic, { n: isColl(l) ? "group" : isProva(l) ? "user" : "music", size:18, stroke:hex })
+                    React.createElement(Ic, { n: (isColl(l) || isRiunione(l)) ? "group" : isProva(l) ? "user" : "music", size:18, stroke:hex })
                   )
                   , React.createElement('div', { style: {fontSize:10, color:hex, fontWeight:600, lineHeight:1}}, (l.hour||"").slice(0,5))
                 )
@@ -9286,7 +9363,7 @@ const DayView = ({ date, lessons, onSelect, isMobile, config, courses, perAula, 
                         )
                       )
                       , React.createElement('div', { style: {display:"flex", alignItems:"center", gap:8, marginBottom:4, flexWrap:"wrap"}}
-                        , React.createElement('span', { style: {fontSize:15, fontWeight:600}}, l.student || (l.nuovoIscritto ? (l.contactName || "🆕 Nuovo iscritto") : ""))
+                        , React.createElement('span', { style: {fontSize:15, fontWeight:600}}, (isRiunione(l) ? fmTitoloRiunione(l) : (l.student || (l.nuovoIscritto ? (l.contactName || "🆕 Nuovo iscritto") : ""))))
                         , React.createElement('span', { style: {fontSize:12, color:hex}}, l.instrument)
                         , l.recurrence !== "Nessuna" && React.createElement(Ic, { n: "repeat", size: 12, stroke: C.textDim})
                         , dotHex && React.createElement('div', { style: {width:7, height:7, borderRadius:"50%", background:dotHex}})
@@ -9382,13 +9459,14 @@ const DayView = ({ date, lessons, onSelect, isMobile, config, courses, perAula, 
   const cella = (it) => {
     const l = it.l;
     const hex = isSalaProve(l) ? (l.stato === "in_attesa" ? "#f59e0b" : C.orange2) : lessonHex(l, courses);
-    const dot = l.inRecupero && !l.attendance ? '#f59e0b' : attHex(l.attendance);
+    const dot = isRiunione(l) ? null : (l.inRecupero && !l.attendance ? '#f59e0b' : attHex(l.attendance));
     const titolo = isSalaProve(l) ? "🤘 Sala Prove" + (salaNome(l) ? " · " + salaNome(l) : "")
       : isColl(l) ? fmCollNome(l, "Collettiva")
       : isProva(l) ? (l.contactName || "Lezione prova")
       : isRecuperoFissato(l) ? recuperoDelLabel(l)
+      : isRiunione(l) ? "Riunione"
       : (l.student || (l.nuovoIscritto ? (l.contactName || "🆕 Nuovo iscritto") : ""));
-    const sotto = isSalaProve(l) ? "" : isColl(l) ? [l.teacher, (l.students||[]).length + " allievi"].filter(Boolean).join(" · ")
+    const sotto = isSalaProve(l) ? "" : isRiunione(l) ? [l.teacher, fmNConvocatiRiunione(l) + " convocati"].filter(Boolean).join(" · ") : isColl(l) ? [l.teacher, (l.students||[]).length + " allievi"].filter(Boolean).join(" · ")
       : isRecuperoFissato(l) ? [l.student, l.teacher].filter(Boolean).join(" · ")
       : [l.instrument, l.teacher].filter(Boolean).join(" · ");
     const orario = hhmm(it.s) + "–" + hhmm(it.s + it.d);
@@ -9409,6 +9487,7 @@ const DayView = ({ date, lessons, onSelect, isMobile, config, courses, perAula, 
         , React.createElement('span', {style:{fontSize:10, fontWeight:700, color:hex, flexShrink:0}}, hhmm(it.s))
         , compatta && React.createElement('span', {style:{fontWeight:600, overflow:"hidden", textOverflow:"ellipsis"}}, titolo)
         , isProva(l) && React.createElement('span', {style:{fontSize:9, fontWeight:700, color:C.teal, flexShrink:0}}, "PROVA")
+        , isRiunione(l) && !compatta && React.createElement('span', {style:{fontSize:9, fontWeight:700, color:hex, flexShrink:0}}, "RIUNIONE")
         , isColl(l) && !compatta && React.createElement('span', {style:{fontSize:9, fontWeight:700, color:hex, flexShrink:0}}, l._isConcertoGiorno ? "CONCERTO" : "COLL.")
         , l.recurrence && l.recurrence !== "Nessuna" && !compatta && React.createElement(Ic, {n:"repeat", size:9, stroke:C.textDim})
         , dot && React.createElement('span', {style:{width:6, height:6, borderRadius:"50%", background:dot, flexShrink:0, marginLeft:"auto"}})
@@ -9685,6 +9764,7 @@ const WeekView = ({ weekStart, lessons, onSelect, config, isMobile, courses, onD
                   const nome = isSala ? `🤘 ${salaNome(l) ? salaNome(l).split(" ")[0] : normHour}`
                     : isColl(l)  ? fmCollNome(l, "Coll.")
                     : isProva(l) ? (l.contactName||"Prova")
+                    : isRiunione(l) ? "Riunione"
                     : isRecuperoFissato(l) ? recuperoDelLabel(l, true)
                     : l.student ? l.student.split(" ")[0]
                     : l.nuovoIscritto ? (l.contactName ? l.contactName.split(" ")[0] : "🆕 Nuovo")
@@ -9750,13 +9830,14 @@ const WeekView = ({ weekStart, lessons, onSelect, config, isMobile, courses, onD
                   }}
                   , React.createElement('div',{style:{fontSize:9,fontWeight:700,color:accent,
                       lineHeight:1.3,display:"flex",alignItems:"center",gap:3,overflow:"hidden"}}
-                    , !isSala && React.createElement(Ic, {n: isColl(l)?"group": isProva(l)?"user":"music", size:8, stroke:accent})
+                    , !isSala && React.createElement(Ic, {n: (isColl(l)||isRiunione(l))?"group": isProva(l)?"user":"music", size:8, stroke:accent})
                     , React.createElement('span',{style:{whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",flex:1,minWidth:0}}
                       , isSala
                         ? `🤘 ${normHour}${salaNome(l) ? " · " + salaNome(l) : "–" + normFine}`
                         : `${normHour} · ${
                             isColl(l)  ? fmCollNome(l, "Coll.")
                           : isProva(l) ? (l.contactName||"Prova")
+                          : isRiunione(l) ? "Riunione"
                           : isRecuperoFissato(l) ? recuperoDelLabel(l)
                           : l.student ? l.student.split(" ")[0]
                           : l.nuovoIscritto ? (l.contactName ? l.contactName.split(" ")[0] : "🆕 Nuovo")
@@ -11019,6 +11100,163 @@ const CollectiveLessonForm = ({ initial, duplicata, courses, students, docenti:_
   );
 };
 
+
+// ─── [FM-RIUNIONE] FORM RIUNIONE ───────────────────────────────────────────────
+// Convoca docenti e allievi; nessun compenso; niente argomenti/esercizi, solo NOTE (temi della riunione).
+const emptyRiunione = { date: yyyymmdd(today), hour:"18:00", teacher:"", room:"", notes:"", durata:60 };
+const RiunioneForm = ({ docenti:_docentiRaw, students:_studentsRaw, initial, onSave, onClose, date }) => {
+  const docenti = _docentiRaw || [];
+  const tuttiAllievi = (_studentsRaw || []).filter(Boolean);
+  const [f, setF] = useState({ ...emptyRiunione, date: date || yyyymmdd(today), ...(initial ? { date: initial.date, hour: initial.hour, teacher: initial.teacher || "", room: initial.room || "", notes: initial.notes || "", durata: initial.durata || 60 } : {}) });
+  const [selDoc, setSelDoc] = useState(() => fmConvocatiIds(initial).map(String));
+  const [selStu, setSelStu] = useState(() => ((initial && initial.students) || []).map(s => String(s.id)));
+  const [cerca, setCerca] = useState("");
+  const [err, setErr] = useState({});
+  const set = (k, v) => setF(p => ({ ...p, [k]: v }));
+  const lbl = { fontSize:11, color:C.textMuted, letterSpacing:"0.07em", textTransform:"uppercase", display:"block", marginBottom:6 };
+  const inp = (bad) => ({ width:"100%", background:C.surface, border:`1px solid ${bad ? C.red : C.border}`, borderRadius:8, color:C.text, fontSize:13, padding:"10px 14px", fontFamily:"'Open Sans',sans-serif", boxSizing:"border-box" });
+
+  const docOrganizzatore = docenti.find(d => (d.nome || d.teacherKey) === f.teacher);
+  const docOpts = docenti.filter(d => !docOrganizzatore || String(d.id) !== String(docOrganizzatore.id));
+  const allievi = tuttiAllievi
+    .filter(s => (s.status || 'attivo') === 'attivo' || selStu.includes(String(s.id)))
+    .slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  const allieviVisibili = allievi.filter(s => !cerca.trim() || String(s.name || '').toLowerCase().includes(cerca.trim().toLowerCase()));
+
+  const toggle = (arr, setArr, id) => setArr(arr.includes(id) ? arr.filter(x => x !== id) : [...arr, id]);
+  const chip = (on, onClick, txt, key) => React.createElement('button', { key, type:"button", onClick,
+    style: { padding:"6px 12px", borderRadius:16, border:`1px solid ${on ? RIUNIONE_HEX : C.border}`, background: on ? RIUNIONE_HEX : C.surface,
+      color: on ? "#fff" : C.textMuted, fontSize:12, fontWeight: on ? 700 : 500, cursor:"pointer", fontFamily:"'Open Sans',sans-serif" } }, txt);
+
+  const handleSave = () => {
+    const e = {};
+    if (!f.date) e.date = "Data obbligatoria";
+    if (!f.hour) e.hour = "Orario obbligatorio";
+    if (!f.teacher) e.teacher = "Seleziona il docente organizzatore";
+    const docOk = selDoc.filter(id => !docOrganizzatore || id !== String(docOrganizzatore.id));
+    if (!docOk.length && !selStu.length) e.convocati = "Convoca almeno un docente o un allievo";
+    if (Object.keys(e).length) { setErr(e); return; }
+    const studObjs = selStu.map(id => {
+      const s = tuttiAllievi.find(x => String(x.id) === String(id));
+      return s ? { id: s.id, name: s.name, instrument: s.instrument, level: s.level || "", attendance: "" } : null;
+    }).filter(Boolean);
+    onSave({
+      ...(initial || {}),
+      id: (initial && initial.id) || uid(),
+      tipo: "riunione",
+      date: f.date, hour: f.hour, durata: parseInt(f.durata) || 60,
+      teacher: f.teacher, teacherId: docOrganizzatore ? docOrganizzatore.id : null,
+      room: f.room || "",
+      notes: f.notes || "",
+      // nessun argomento / esercizio / presenza / compenso
+      topic: "", exercises: "", attendance: "", inRecupero: false, recuperoScadenza: null,
+      student: "", studentId: null, instrument: "", courseName: "Riunione",
+      recurrence: "Nessuna", repertorioIds: [],
+      students: studObjs,
+      docentiConvocati: docOk.map(String),
+    });
+  };
+
+  return (
+    React.createElement(React.Fragment, null
+      , React.createElement('div', { style: {padding:22, display:"flex", flexDirection:"column", gap:14} }
+        , React.createElement('div', { style: {padding:"10px 14px", background:`${RIUNIONE_HEX}10`, border:`1px solid ${RIUNIONE_HEX}40`, borderRadius:8, display:"flex", alignItems:"center", gap:10} }
+          , React.createElement(Ic, { n: "group", size: 15, stroke: RIUNIONE_HEX })
+          , React.createElement('div', null
+            , React.createElement('div', { style: {fontSize:12, fontWeight:600, color:RIUNIONE_HEX} }, "Riunione")
+            , React.createElement('div', { style: {fontSize:11, color:RIUNIONE_HEX, opacity:0.85, marginTop:1} }, "Convoca docenti e allievi · nessun compenso · compare nel calendario")
+          )
+        )
+
+        , React.createElement('div', null
+          , React.createElement('label', { style: lbl }, "Docente organizzatore *")
+          , React.createElement('select', { value: f.teacher, onChange: e => { set("teacher", e.target.value); setErr(p => ({...p, teacher:undefined})); },
+              style: {...inp(err.teacher), appearance:"none", cursor:"pointer", color: f.teacher ? C.text : C.textMuted} }
+            , React.createElement('option', { value: "" }, "— seleziona docente —")
+            , docenti.map(d => React.createElement('option', { key: d.id, value: d.nome || d.teacherKey }, d.nome))
+          )
+          , err.teacher && React.createElement('div', { style: {fontSize:11,color:C.red,marginTop:4} }, err.teacher)
+        )
+
+        , React.createElement('div', { style: {display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))", gap:12}, className: "form-2col" }
+          , React.createElement('div', null
+            , React.createElement('label', { style: lbl }, "Data *")
+            , React.createElement('input', { type:"date", value: f.date, onChange: e => set("date", e.target.value), style: inp(err.date) })
+            , err.date && React.createElement('div', { style: {fontSize:11,color:C.red,marginTop:4} }, err.date)
+          )
+          , React.createElement('div', null
+            , React.createElement('label', { style: lbl }, "Orario *")
+            , React.createElement('input', { type:"time", value: f.hour, onChange: e => set("hour", e.target.value), style: inp(err.hour) })
+            , err.hour && React.createElement('div', { style: {fontSize:11,color:C.red,marginTop:4} }, err.hour)
+          )
+          , React.createElement('div', null
+            , React.createElement('label', { style: lbl }, "Durata")
+            , React.createElement('select', { value: String(f.durata || 60), onChange: e => set("durata", parseInt(e.target.value)), style: {...inp(false), appearance:"none", cursor:"pointer"} }
+              , [30,45,60,90,120,180].map(m => React.createElement('option', { key: m, value: String(m) }, m + " min"))
+            )
+          )
+        )
+
+        , React.createElement('div', null
+          , React.createElement('label', { style: lbl }, "Sala")
+          , React.createElement('select', { value: f.room || "", onChange: e => set("room", e.target.value), style: {...inp(false), appearance:"none", cursor:"pointer", color: f.room ? C.text : C.textMuted} }
+            , React.createElement('option', { value: "" }, "— nessuna sala —")
+            , opzioniSala(initial && initial.room).map(r => React.createElement('option', { key: r, value: r }, r))
+          )
+        )
+
+        , React.createElement('div', null
+          , React.createElement('label', { style: lbl }, "Docenti convocati (" + selDoc.filter(id => !docOrganizzatore || id !== String(docOrganizzatore.id)).length + ")")
+          , React.createElement('div', { style: {display:"flex", gap:6, flexWrap:"wrap", marginBottom:8} }
+            , chip(false, () => { setSelDoc(docOpts.map(d => String(d.id))); setErr(p => ({...p, convocati:undefined})); }, "Tutti", "dt")
+            , chip(false, () => setSelDoc([]), "Nessuno", "dn")
+          )
+          , React.createElement('div', { style: {display:"flex", gap:6, flexWrap:"wrap"} }
+            , docOpts.length === 0
+              ? React.createElement('div', { style: {fontSize:12, color:C.textDim} }, "Nessun altro docente disponibile")
+              : docOpts.map(d => chip(selDoc.includes(String(d.id)), () => { toggle(selDoc, setSelDoc, String(d.id)); setErr(p => ({...p, convocati:undefined})); }, d.nome, 'd' + d.id))
+          )
+        )
+
+        , React.createElement('div', null
+          , React.createElement('label', { style: lbl }, "Allievi convocati (" + selStu.length + ")")
+          , React.createElement('div', { style: {display:"flex", gap:6, flexWrap:"wrap", marginBottom:8, alignItems:"center"} }
+            , chip(false, () => { setSelStu(Array.from(new Set([...selStu, ...allieviVisibili.map(s => String(s.id))]))); setErr(p => ({...p, convocati:undefined})); }, cerca.trim() ? "Seleziona i filtrati" : "Tutti gli attivi", "at")
+            , chip(false, () => setSelStu(cerca.trim() ? selStu.filter(id => !allieviVisibili.some(s => String(s.id) === id)) : []), cerca.trim() ? "Deseleziona i filtrati" : "Nessuno", "an")
+            , React.createElement('input', { value: cerca, onChange: e => setCerca(e.target.value), placeholder: "Cerca allievo…", style: {...inp(false), width:"auto", flex:1, minWidth:140, padding:"7px 12px"} })
+          )
+          , React.createElement('div', { style: {maxHeight:200, overflowY:"auto", border:`1px solid ${err.convocati ? C.red : C.border}`, borderRadius:8, padding:6, display:"flex", flexDirection:"column", gap:2} }
+            , allieviVisibili.length === 0
+              ? React.createElement('div', { style: {fontSize:12, color:C.textDim, padding:8} }, "Nessun allievo trovato")
+              : allieviVisibili.map(s => {
+                  const on = selStu.includes(String(s.id));
+                  return React.createElement('label', { key: s.id, style: {display:"flex", alignItems:"center", gap:8, padding:"5px 8px", borderRadius:6, cursor:"pointer", background: on ? `${RIUNIONE_HEX}10` : "transparent", fontSize:13} }
+                    , React.createElement('input', { type:"checkbox", checked: on, onChange: () => { toggle(selStu, setSelStu, String(s.id)); setErr(p => ({...p, convocati:undefined})); } })
+                    , s.name
+                    , s.instrument ? React.createElement('span', { style: {fontSize:11, color:C.textMuted} }, "· " + s.instrument) : null
+                  );
+                })
+          )
+          , err.convocati && React.createElement('div', { style: {fontSize:11,color:C.red,marginTop:4} }, err.convocati)
+        )
+
+        , React.createElement('div', null
+          , React.createElement('label', { style: lbl }, "Note — temi della riunione")
+          , React.createElement('textarea', { value: f.notes, onChange: e => set("notes", e.target.value), rows: 4,
+              placeholder: "Argomenti da trattare, ordine del giorno…",
+              style: {...inp(false), resize:"vertical", lineHeight:1.5} })
+        )
+      )
+
+      , React.createElement('div', { style: {padding:"14px 22px",borderTop:`1px solid ${C.border}`,position:"sticky",bottom:0,background:C.surface,zIndex:2,paddingBottom:(window.__IS_PWA__||window.matchMedia('(display-mode:standalone)').matches||window.innerWidth<=768)?"calc(env(safe-area-inset-bottom,0px) + 64px)":"env(safe-area-inset-bottom,12px)",display:"flex",justifyContent:"flex-end",gap:10} }
+        , React.createElement(Btn, { variant: "secondary", onClick: onClose }, "Annulla")
+        , React.createElement(Btn, { onClick: handleSave, style: {background:RIUNIONE_HEX, borderColor:RIUNIONE_HEX} }
+          , React.createElement(Ic, { n: "group", size: 14, stroke: "#ffffff" }), initial ? "Salva riunione" : "Crea riunione"
+        )
+      )
+    )
+  );
+};
 
 // ─── FORM LEZIONE PROVA ────────────────────────────────────────────────────────
 const emptyProva = {
@@ -13183,7 +13421,7 @@ function fmLezioneSettimanaCorrente(lessons, adesso) {
   const da = ymd(now), a = ymd(fine);
   return (lessons || [])
     .filter(l => l && l.date && l.date >= da && l.date <= a
-      && l.tipo !== 'prova' && l.tipo !== 'sala_prove'
+      && l.tipo !== 'prova' && l.tipo !== 'sala_prove' && l.tipo !== 'riunione'
       && !l.inRecupero && !l.attendance)
     .map(l => ({ l, t: new Date(l.date + 'T' + (l.hour || '00:00') + ':00').getTime() }))
     .filter(x => x.t + (parseInt(x.l.durata) || 45) * 60000 >= now.getTime())
@@ -13629,6 +13867,7 @@ const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, course
       gcalSyncLesson('sync_one', { ...data, id: lessonId });
     };
     const handleAddProva   = (data)      => { setLessons(p => [...p, data]); closeModal(); };
+    const handleAddRiunione = (data)     => { setLessons(p => [...p, data]); closeModal(); gcalSyncLesson('sync_one', data); };   // [FM-RIUNIONE]
     const handleIscrizioneProva = (id, studentName, iscritto, studentId) => {
       setLessons(p => p.map(l => l.id === id
         ? {...l, iscritto, student: iscritto ? studentName : "", studentId: iscritto ? (studentId ?? l.studentId ?? null) : null}
@@ -14520,7 +14759,7 @@ const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, course
     const visibleLessons = useMemo(() => {
       let ls = role === "allievo"
         ? lessons.filter(l => {
-            if (isColl(l)) {
+            if (isColl(l) || isRiunione(l)) {   // [FM-RIUNIONE] come le collettive: vale l'elenco students
               // collettiva: controlla per ID o nome
               return (l.students||[]).some(s =>
                 (_cvAllievoId && String(s.id)===String(_cvAllievoId)) || s.name===currentStudent
@@ -14534,8 +14773,8 @@ const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, course
           })
         : role === "docente"
         ? (_cvDocenteId
-            ? lessons.filter(l => { const d=propDocenti.find(x=>String(x.id)===String(_cvDocenteId)); const k=(d?(d.teacherKey||d.nome||''):_cvNome).toLowerCase().trim(); const t=(l.teacher||"").toLowerCase().trim(); return t===k||t.includes(k)||k.includes(t); })
-            : _cvNome ? lessons.filter(l => (l.teacher||"").toLowerCase().includes(_cvNome.toLowerCase())) : lessons)
+            ? lessons.filter(l => { const d=propDocenti.find(x=>String(x.id)===String(_cvDocenteId)); const k=(d?(d.teacherKey||d.nome||''):_cvNome).toLowerCase().trim(); const t=(l.teacher||"").toLowerCase().trim(); return t===k||t.includes(k)||k.includes(t)||(isRiunione(l) && fmDocenteConvocato(l, _cvDocenteId, _cvNome)); })
+            : _cvNome ? lessons.filter(l => (l.teacher||"").toLowerCase().includes(_cvNome.toLowerCase()) || (isRiunione(l) && fmDocenteConvocato(l, _cvDocenteId, _cvNome))) : lessons)
         : lessons;
       if (filterCorso.length) {
         ls = ls.filter(l =>
@@ -14551,7 +14790,8 @@ const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, course
         ls = ls.filter(l =>
           (filterTipo.includes("prova")      && isProva(l)) ||
           (filterTipo.includes("collettivo") && isColl(l))  ||
-          (filterTipo.includes("normale")    && !isProva(l) && !isColl(l))
+          (filterTipo.includes("normale")    && !isProva(l) && !isColl(l) && !isRiunione(l)) ||
+          (filterTipo.includes("riunione")   && isRiunione(l))
         );
       }
       // Aggiungi eventi sala prove al calendario (solo se il docente ha attivato la visualizzazione
@@ -14698,7 +14938,7 @@ const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, course
     const we           = addDays(ws, 6);
     const weekLessons  = visibleLessons.filter(l => l.date >= yyyymmdd(ws) && l.date <= yyyymmdd(we));
     // Le lezioni "Da recuperare" (inRecupero) hanno già uno stato: non vanno tra le presenze da segnare
-    const pendingLessons = visibleLessons.filter(l => l.date <= todayStr && !l.attendance && l.attendance !== 'recuperata'
+    const pendingLessons = visibleLessons.filter(l => l.date <= todayStr && l.tipo !== 'riunione' && !l.attendance && l.attendance !== 'recuperata'
       && !(l.inRecupero === true || l.attendance === 'in_recupero'));
     const pending      = pendingLessons.length;
     const [showPending, setShowPending] = useState(false);
@@ -14909,6 +15149,10 @@ const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, course
                     style: {border:`1px solid ${C.teal}`,color:C.teal,background:C.tealBg}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 6024}}
                     , React.createElement(Ic, { n: "user", size: 14, stroke: C.teal, __self: this, __source: {fileName: _jsxFileName, lineNumber: 6026}}), React.createElement('span', { className: "tb-label", __self: this, __source: {fileName: _jsxFileName, lineNumber: 6026}}, "Lezione prova" )
                   )
+                  , React.createElement(Btn, { variant: "secondary", onClick: () => { setAddDate(viewMode==="day"?yyyymmdd(curDate):yyyymmdd(today)); setModal("addriunione"); },
+                    style: {border:`1px solid ${RIUNIONE_HEX}`,color:RIUNIONE_HEX,background:`${RIUNIONE_HEX}12`}}
+                    , React.createElement(Ic, { n: "group", size: 14, stroke: RIUNIONE_HEX}), React.createElement('span', { className: "tb-label"}, "Riunione")
+                  )
                   , React.createElement(Btn, { variant: "secondary", onClick: () => setModal("addcoll"),
                     style: {border:`1px solid ${C.purple}`,color:C.purple,background:C.purpleBg}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 6028}}
                     , React.createElement(Ic, { n: "group", size: 14, stroke: C.purple, __self: this, __source: {fileName: _jsxFileName, lineNumber: 6030}}), React.createElement('span', { className: "tb-label", __self: this, __source: {fileName: _jsxFileName, lineNumber: 6030}}, "Collettiva")
@@ -14951,7 +15195,7 @@ const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, course
                 /* Filtro tipo lezione (scelta multipla) */
                 , React.createElement(MultiFiltro, { placeholder: "Tutti i tipi", selected: filterTipo, onChange: setFilterTipo,
                     accent: C.teal, accentBg: C.tealBg, accentBorder: C.tealBorder,
-                    groups: [{options: [{value:"normale",label:"Individuali"},{value:"collettivo",label:"Collettive"},{value:"prova",label:"Lezioni prova"}]}] })
+                    groups: [{options: [{value:"normale",label:"Individuali"},{value:"collettivo",label:"Collettive"},{value:"prova",label:"Lezioni prova"},{value:"riunione",label:"Riunioni"}]}] })
 
                 /* Reset filtri */
                 , hasFilter && (
@@ -15029,6 +15273,16 @@ const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, course
                     annoSel: calConfig && calConfig.annoInizioAttivo,
                     lessons: lessons,
                     onAddBrano: b => setRepertorio(p=>[...p,b]),
+                    onSave: handleEdit,
+                    onClose: closeModal,
+                  })
+              )
+            : isRiunione(selLesson)
+            ? React.createElement(Modal, { title: "Modifica riunione", onClose: closeModal, wide: true}
+                , React.createElement(RiunioneForm, {
+                    initial: selLesson,
+                    students: propStudents,
+                    docenti: propDocenti,
                     onSave: handleEdit,
                     onClose: closeModal,
                   })
@@ -15141,6 +15395,16 @@ const CalendarioView = ({ lessons:propLessons, setLessons:propSetLessons, course
               onAddBrano: b => setRepertorio(p=>[...p,b]),
               onSave: handleAddCollective,
               onClose: closeModal, __self: this, __source: {fileName: _jsxFileName, lineNumber: 6162}})
+          )
+        )
+        , modal === "addriunione" && (
+          React.createElement(Modal, { title: "Riunione", onClose: closeModal, wide: true }
+            , React.createElement(RiunioneForm, {
+              students: propStudents,
+              docenti: propDocenti,
+              date: addDate,
+              onSave: handleAddRiunione,
+              onClose: closeModal })
           )
         )
         , modal === "addprova" && (

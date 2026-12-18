@@ -1577,6 +1577,7 @@ const NotificationBell = ({ students, lessons, richieste, onNavigate, ruolo:_ruo
     const lezioniOggiSenzaPresenza = myLessons.filter(l => {
       const d = l.date||l.data||'';
       if (l.inRecupero === true || l.attendance === 'in_recupero') return false;
+      if (l.tipo === 'riunione') return false;   // [FM-RIUNIONE] nessuna presenza da segnare
       return d===todayStr && (!l.attendance||l.attendance==='');
     });
     if (lezioniOggiSenzaPresenza.length > 0) {
@@ -1682,7 +1683,7 @@ const NotificationBell = ({ students, lessons, richieste, onNavigate, ruolo:_ruo
     // Conta lezioni individuali del mese per studente
     const conteggioPerAllievo = {};
     (lessons||[]).forEach(l => {
-      if (isColl(l) || l.tipo === 'prova' || l.tipo === 'sala_prove' || l.tipo === 'recupero') return;
+      if (isColl(l) || l.tipo === 'prova' || l.tipo === 'sala_prove' || l.tipo === 'recupero' || l.tipo === 'riunione') return;
       if (l.attendance === 'recuperata') return;
       if (l.isLezioneExtra) return; // lezione extra concordata: non conta ai fini della soglia
       if (!l.date) return;
@@ -2291,7 +2292,7 @@ function calcolaExtraPrevistiMese(lessons, students, mese, anno) {
     .flatMap(s => [String(s.id), String(s.name||s.nome||'').toLowerCase().trim()]));
   const serie = {};
   (lessons||[]).forEach(l => {
-    if (!l.date || isColl(l) || isProva(l) || isSalaProve(l) || l.tipo === 'recupero') return;
+    if (!l.date || isColl(l) || isProva(l) || isSalaProve(l) || l.tipo === 'recupero' || l.tipo === 'riunione') return;
     const nomeK = String(l.student||l.contactName||'').toLowerCase().trim();
     if (!nomeK && l.studentId == null) return;
     const k = (l.studentId != null ? 'id:' + l.studentId : 'n:' + nomeK) + '|' + String(l.instrument||l.strumento||'').toLowerCase().trim();
