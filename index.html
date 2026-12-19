@@ -752,53 +752,50 @@
   }
 
   /* ========== SOCIAL: carosello a card verticali ========== */
+  /* Ogni card = immagine/video (3:4) + testo SOTTO: il testo non copre mai il contenuto */
   #social .posts-carousel {
     --per: 4; --gap: 18px;
-    gap: var(--gap); padding: 10px 0 26px; scroll-padding: 0;
+    gap: var(--gap); padding: 10px 0 26px; scroll-padding: 0; align-items: flex-start;
   }
   #social .posts-carousel .gallery-item {
     width: calc((100% - (var(--per) - 1) * var(--gap)) / var(--per));
-    height: auto !important; aspect-ratio: 3 / 4;
-    border-radius: 14px; display: block; text-decoration: none; color: #fff;
-    background: #14161c; outline: none;
-    box-shadow: 0 8px 20px rgba(0,0,0,0.28);
-    transition: transform 0.3s ease, box-shadow 0.3s ease;
+    height: auto !important; aspect-ratio: auto;
+    display: block; text-decoration: none; color: #fff;
+    background: none; border-radius: 0; overflow: visible; outline: none;
+    transition: transform 0.3s ease;
   }
-  #social .posts-carousel .gallery-item:hover { transform: translateY(-6px); box-shadow: 0 14px 26px rgba(0,0,0,0.4); }
-  #social .posts-carousel .gallery-item:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
-  #social .posts-carousel .gallery-item > img,
-  #social .posts-carousel .gallery-item > video {
+  #social .posts-carousel .gallery-item:hover { transform: translateY(-6px); }
+  #social .posts-carousel .gallery-item:focus-visible .gc-media { outline: 2px solid #fff; outline-offset: 3px; }
+  .gc-media {
+    position: relative; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 14px;
+    background: #14161c; box-shadow: 0 8px 20px rgba(0,0,0,0.28);
+  }
+  #social .gc-media > img, #social .gc-media > video {
     position: absolute; inset: 0; width: 100% !important; height: 100% !important;
     object-fit: cover; transition: transform 0.6s ease;
   }
-  #social .posts-carousel .gallery-item:hover > img,
-  #social .posts-carousel .gallery-item:hover > video { transform: scale(1.04); }
-  .gc-top {
-    position: absolute; top: 0; left: 0; right: 0; z-index: 3;
-    padding: 22px 22px 64px;
-    background: linear-gradient(to bottom, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0.38) 55%, rgba(0,0,0,0) 100%);
-  }
-  .gc-title {
-    font-family: 'Oswald', sans-serif; font-size: 1.5rem; font-weight: 500;
-    line-height: 1.15; margin: 0 0 6px; letter-spacing: 0.01em;
-  }
-  .gc-desc {
-    font-size: 0.82rem; line-height: 1.5; color: rgba(255,255,255,0.85); margin: 0;
-    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
-  }
-  .gc-arrow {
-    position: absolute; right: 18px; bottom: 18px; z-index: 3;
-    width: 38px; height: 38px; display: flex; align-items: center; justify-content: center;
-    color: #fff; filter: drop-shadow(0 1px 4px rgba(0,0,0,0.6));
-    transition: transform 0.25s ease;
-  }
-  #social .posts-carousel .gallery-item:hover .gc-arrow { transform: translateX(4px); }
+  #social .gallery-item:hover .gc-media > img,
+  #social .gallery-item:hover .gc-media > video { transform: scale(1.04); }
   .gc-play {
-    position: absolute; left: 18px; bottom: 18px; z-index: 3;
-    font-size: 0.7rem; letter-spacing: 0.12em; text-transform: uppercase;
-    font-family: 'Oswald', sans-serif; color: rgba(255,255,255,0.9);
-    background: rgba(0,0,0,0.45); padding: 4px 10px; border-radius: 20px;
+    position: absolute; top: 12px; right: 12px; z-index: 3;
+    width: 30px; height: 30px; border-radius: 50%; font-size: 0.7rem; padding-left: 2px;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(0,0,0,0.5); color: #fff;
   }
+  .gc-text { padding: 14px 4px 0; }
+  .gc-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+  .gc-title {
+    font-family: 'Oswald', sans-serif; font-size: 1.15rem; font-weight: 500;
+    line-height: 1.2; margin: 0; letter-spacing: 0.01em;
+  }
+  .gc-arrow { flex: 0 0 auto; display: flex; color: #fff; transition: transform 0.25s ease; }
+  #social .gallery-item:hover .gc-arrow { transform: translateX(4px); }
+  .gc-desc {
+    font-size: 0.84rem; line-height: 1.55; color: rgba(255,255,255,0.82); margin: 0;
+    white-space: pre-line; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .gc-prov { font-size: 0.68rem; line-height: 1.4; color: rgba(255,255,255,0.45); margin: 8px 0 0; }
   .carousel-controls {
     max-width: 1200px; margin: -8px auto 0; position: relative;
     display: flex; align-items: center; justify-content: center; min-height: 48px;
@@ -815,11 +812,11 @@
   @media (max-width: 860px)  { #social .posts-carousel { --per: 2; } }
   @media (max-width: 560px)  {
     #social .posts-carousel { --per: 1.25; --gap: 14px; }
-    .gc-title { font-size: 1.25rem; }
+    .gc-title { font-size: 1.1rem; }
   }
   @media (prefers-reduced-motion: reduce) {
-    #social .posts-carousel .gallery-item, #social .posts-carousel .gallery-item > img,
-    #social .posts-carousel .gallery-item > video, .gc-arrow { transition: none; }
+    #social .posts-carousel .gallery-item, #social .gc-media > img,
+    #social .gc-media > video, .gc-arrow { transition: none; }
   }
 </style>
 </head>
@@ -1686,11 +1683,17 @@
       // Tutta la card è un link al post originale (se disponibile).
       const titolo = (p.tipo === 'reel' ? 'Reel' : p.tipo === 'storia' ? 'Storia' : 'Foto') + ' · ' + fonte;
       const esc = (s) => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-      const desc = p.caption ? `<p class="gc-desc">${esc(p.caption)}</p>` : '';
-      const cardInner = `${mediaHtml}
-        <div class="gc-top"><h3 class="gc-title">${titolo}</h3>${desc}</div>
-        ${hasVideo ? '<span class="gc-play">▶ Video</span>' : ''}
-        <span class="gc-arrow" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>`;
+      // Testo SOTTO l'immagine (mai sopra): testo originale del post se c'è (ig_caption,
+      // salvato dalla sync), altrimenti la didascalia (post manuali / vecchi import).
+      const testo = (p.ig_caption || p.caption || '').trim();
+      const prov  = (p.auto && p.ig_caption && p.caption) ? `<p class="gc-prov">${esc(p.caption)}</p>` : '';
+      const cardInner = `<div class="gc-media">${mediaHtml}${hasVideo ? '<span class="gc-play" aria-hidden="true">▶</span>' : ''}</div>
+        <div class="gc-text">
+          <div class="gc-head"><h3 class="gc-title">${titolo}</h3>
+            <span class="gc-arrow" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></div>
+          ${testo ? `<p class="gc-desc">${esc(testo)}</p>` : ''}
+          ${prov}
+        </div>`;
       return link
         ? `<a class="gallery-item" href="${link}" target="_blank" rel="noopener" aria-label="${esc(titolo)}: apri il post originale">${cardInner}</a>`
         : `<div class="gallery-item">${cardInner}</div>`;
