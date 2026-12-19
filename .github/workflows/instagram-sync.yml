@@ -1,0 +1,34 @@
+# Metti questo file in: .github/workflows/instagram-sync.yml
+#
+# Richiama la Edge Function "instagram-sync" ogni 2 ore, così il sito
+# si aggiorna da solo senza dover premere il pulsante in admin.html.
+#
+# Secrets da creare su GitHub (repo → Settings → Secrets and variables → Actions):
+#   SUPABASE_ANON_KEY  la publishable/anon key del progetto (la stessa di admin.html)
+#   FM_SYNC_SECRET     la stessa stringa impostata come secret sulla Edge Function
+
+name: Instagram sync
+
+on:
+  schedule:
+    - cron: '0 */2 * * *'   # ogni 2 ore (orario UTC)
+  workflow_dispatch: {}      # permette anche l'avvio manuale da GitHub → Actions
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Chiama instagram-sync
+        env:
+          SUPABASE_URL: https://ocsxrjommtrjelnbihfr.supabase.co
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          FM_SYNC_SECRET: ${{ secrets.FM_SYNC_SECRET }}
+        run: |
+          code=$(curl -sS -o resp.json -w '%{http_code}' -X POST \
+            "$SUPABASE_URL/functions/v1/instagram-sync" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "X-Sync-Secret: $FM_SYNC_SECRET" \
+            -H "Content-Type: application/json")
+          cat resp.json; echo
+          [ "$code" = "200" ]
