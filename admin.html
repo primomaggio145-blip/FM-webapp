@@ -1217,7 +1217,7 @@ const SUPABASE_KEY = 'sb_publishable_hoDexm3CUGWCnH6OrjbQ7Q_zMutnDcO';    // ←
 // (vedi SETUP-INSTAGRAM.md). Non è un segreto "duro": chiunque legga il sorgente di questa
 // legga il sorgente di questa pagina lo vede — serve solo a filtrare chiamate accidentali/random
 // all'endpoint pubblico della function, non è la protezione principale dei dati.
-const FM_SYNC_SECRET = 'CAMBIA-QUESTA-STRINGA-CON-QUELLA-DELLA-EDGE-FUNCTION';
+const FM_SYNC_SECRET = '83c152d09ecee3f02c4570772117a66132ba078a8131bd54';
 
 // Client globale (inizializzato dopo login)
 let db = null;
@@ -2118,7 +2118,7 @@ async function syncInstagramNow() {
     }
     await loadDataFromSupabase();
     loadSocial();
-    alert(out.nuovi > 0 ? `✅ Importati ${out.nuovi} nuovi post da Instagram.` : 'ℹ️ Nessun post nuovo da importare.');
+    alert(out.auto_totali > 0 ? `✅ Sincronizzazione completata: ${out.auto_totali} post Instagram sul sito.` : 'ℹ️ Nessun post trovato su Instagram.');
   } catch (e) {
     alert('Errore di rete durante la sync: ' + e.message);
   } finally {
