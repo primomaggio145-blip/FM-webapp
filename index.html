@@ -750,6 +750,77 @@
     .carousel-arrow { display: none; }
     .gallery-item, .gallery-item-embed { width: 190px; height: 190px !important; }
   }
+
+  /* ========== SOCIAL: carosello a card verticali ========== */
+  #social .posts-carousel {
+    --per: 4; --gap: 18px;
+    gap: var(--gap); padding: 10px 0 26px; scroll-padding: 0;
+  }
+  #social .posts-carousel .gallery-item {
+    width: calc((100% - (var(--per) - 1) * var(--gap)) / var(--per));
+    height: auto !important; aspect-ratio: 3 / 4;
+    border-radius: 14px; display: block; text-decoration: none; color: #fff;
+    background: #14161c; outline: none;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.28);
+    transition: transform 0.3s ease, box-shadow 0.3s ease;
+  }
+  #social .posts-carousel .gallery-item:hover { transform: translateY(-6px); box-shadow: 0 14px 26px rgba(0,0,0,0.4); }
+  #social .posts-carousel .gallery-item:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+  #social .posts-carousel .gallery-item > img,
+  #social .posts-carousel .gallery-item > video {
+    position: absolute; inset: 0; width: 100% !important; height: 100% !important;
+    object-fit: cover; transition: transform 0.6s ease;
+  }
+  #social .posts-carousel .gallery-item:hover > img,
+  #social .posts-carousel .gallery-item:hover > video { transform: scale(1.04); }
+  .gc-top {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 3;
+    padding: 22px 22px 64px;
+    background: linear-gradient(to bottom, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0.38) 55%, rgba(0,0,0,0) 100%);
+  }
+  .gc-title {
+    font-family: 'Oswald', sans-serif; font-size: 1.5rem; font-weight: 500;
+    line-height: 1.15; margin: 0 0 6px; letter-spacing: 0.01em;
+  }
+  .gc-desc {
+    font-size: 0.82rem; line-height: 1.5; color: rgba(255,255,255,0.85); margin: 0;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .gc-arrow {
+    position: absolute; right: 18px; bottom: 18px; z-index: 3;
+    width: 38px; height: 38px; display: flex; align-items: center; justify-content: center;
+    color: #fff; filter: drop-shadow(0 1px 4px rgba(0,0,0,0.6));
+    transition: transform 0.25s ease;
+  }
+  #social .posts-carousel .gallery-item:hover .gc-arrow { transform: translateX(4px); }
+  .gc-play {
+    position: absolute; left: 18px; bottom: 18px; z-index: 3;
+    font-size: 0.7rem; letter-spacing: 0.12em; text-transform: uppercase;
+    font-family: 'Oswald', sans-serif; color: rgba(255,255,255,0.9);
+    background: rgba(0,0,0,0.45); padding: 4px 10px; border-radius: 20px;
+  }
+  .carousel-controls {
+    max-width: 1200px; margin: -8px auto 0; position: relative;
+    display: flex; align-items: center; justify-content: center; min-height: 48px;
+  }
+  .carousel-controls .carousel-dots { margin: 0; align-items: center; }
+  .carousel-controls .carousel-dots span { cursor: pointer; }
+  .carousel-nav { position: absolute; right: 0; top: 50%; transform: translateY(-50%); display: flex; gap: 10px; }
+  .carousel-nav .carousel-arrow {
+    position: static; transform: none; width: 46px; height: 46px;
+    background: rgba(0,0,0,0.35); border: 1.5px solid rgba(255,255,255,0.7);
+  }
+  .carousel-nav .carousel-arrow:hover { background: rgba(255,255,255,0.15); }
+  @media (max-width: 1100px) { #social .posts-carousel { --per: 3; } }
+  @media (max-width: 860px)  { #social .posts-carousel { --per: 2; } }
+  @media (max-width: 560px)  {
+    #social .posts-carousel { --per: 1.25; --gap: 14px; }
+    .gc-title { font-size: 1.25rem; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #social .posts-carousel .gallery-item, #social .posts-carousel .gallery-item > img,
+    #social .posts-carousel .gallery-item > video, .gc-arrow { transition: none; }
+  }
 </style>
 </head>
 <body>
@@ -1177,20 +1248,19 @@
     </div>
   </div>
 
-  <!-- Post in primo piano (solo desktop): grande, con sotto la striscia di tutti i post -->
-  <div class="social-featured-wrap" id="social-featured-wrap">
-    <div class="social-featured" id="social-featured"><!-- popolato via JS --></div>
-  </div>
-
-  <!-- Striscia di tutti i post: su desktop seleziona il "primo piano", su mobile è il carosello -->
+  <!-- Carosello di card verticali: ogni card è un post e porta al post originale -->
   <div class="posts-carousel-wrap">
-    <button class="carousel-arrow prev" id="carousel-prev" aria-label="Post precedenti" onclick="scrollGallery(-1)">‹</button>
     <div class="posts-carousel" id="gallery-grid">
       <!-- Popolato dinamicamente da Supabase / admin -->
     </div>
-    <button class="carousel-arrow next" id="carousel-next" aria-label="Post successivi" onclick="scrollGallery(1)">›</button>
   </div>
-  <div class="carousel-dots" id="gallery-dots"></div>
+  <div class="carousel-controls">
+    <div class="carousel-dots" id="gallery-dots"></div>
+    <div class="carousel-nav">
+      <button class="carousel-arrow prev" id="carousel-prev" aria-label="Post precedenti" onclick="scrollGallery(-1)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button class="carousel-arrow next" id="carousel-next" aria-label="Post successivi" onclick="scrollGallery(1)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+    </div>
+  </div>
 
 </section>
 
@@ -1571,10 +1641,14 @@
 
       let mediaHtml;
       if (hasVideo) {
-        mediaHtml = `<video src="${p.video_url}" poster="${p.img || ''}" style="width:100%;height:100%;object-fit:${fit};display:block;background:#000;"
-             muted loop playsinline ${featured ? 'controls' : 'autoplay'}
-             onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
-           <div style="display:none;width:100%;height:100%;position:absolute;top:0;left:0;">${makeFallbackCard(p)}</div>`;
+        // Copertina sotto (si vede subito e resta se il video non carica), video sopra.
+        const cover = hasImg
+          ? `<img src="${p.img}" alt="" style="width:100%;height:100%;object-fit:${fit};display:block;background:#000;">`
+          : '';
+        mediaHtml = `${cover}<video src="${p.video_url}" poster="${p.img || ''}" style="width:100%;height:100%;object-fit:${fit};display:block;background:#000;"
+             muted loop playsinline ${featured ? 'controls' : 'preload="metadata"'}
+             onerror="this.style.display='none';var f=this.parentNode.querySelector('.fm-fallback');if(f)f.style.display='flex';"></video>
+           ${hasImg ? '' : `<div class="fm-fallback" style="display:none;width:100%;height:100%;position:absolute;top:0;left:0;">${makeFallbackCard(p)}</div>`}`;
       } else if (hasImg) {
         mediaHtml = `<img src="${p.img}" alt=""
              style="width:100%;height:100%;object-fit:${fit};transition:transform 0.4s;display:block;background:#000;"
@@ -1608,13 +1682,18 @@
           : `<div class="gallery-item" style="position:relative;overflow:hidden;">${inner}</div>`;
       }
 
-      // Nella striscia: click seleziona come "in primo piano" (desktop) — su mobile,
-      // dove il pannello featured è nascosto via CSS, apriamo comunque il link diretto.
-      const isFeaturedCls = idx === featuredIndex ? ' is-featured' : '';
-      return `<div class="gallery-item${isFeaturedCls}" style="position:relative;overflow:hidden;"
-                onmouseover="this.querySelector('img,video') && (this.querySelector('img,video').style.transform='scale(1.08)')"
-                onmouseout="this.querySelector('img,video') && (this.querySelector('img,video').style.transform='')"
-                onclick="selectFeaturedPost(${idx})">${inner}</div>`;
+      // Card verticale del carosello: titolo + descrizione in alto, freccia in basso a destra.
+      // Tutta la card è un link al post originale (se disponibile).
+      const titolo = (p.tipo === 'reel' ? 'Reel' : p.tipo === 'storia' ? 'Storia' : 'Foto') + ' · ' + fonte;
+      const esc = (s) => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      const desc = p.caption ? `<p class="gc-desc">${esc(p.caption)}</p>` : '';
+      const cardInner = `${mediaHtml}
+        <div class="gc-top"><h3 class="gc-title">${titolo}</h3>${desc}</div>
+        ${hasVideo ? '<span class="gc-play">▶ Video</span>' : ''}
+        <span class="gc-arrow" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>`;
+      return link
+        ? `<a class="gallery-item" href="${link}" target="_blank" rel="noopener" aria-label="${esc(titolo)}: apri il post originale">${cardInner}</a>`
+        : `<div class="gallery-item">${cardInner}</div>`;
     }
 
     grid.innerHTML = posts.map((p, i) => cardHTML(p, i)).join('');
@@ -1630,6 +1709,27 @@
 
     renderGalleryDots(posts.length);
     initGalleryDrag();
+    observeGalleryVideos();
+  }
+
+  // I reel partono (muti, in loop) solo quando la card è ben visibile nel carosello,
+  // così non scarichiamo/riproduciamo 10 video insieme.
+  let galleryVideoObs = null;
+  function observeGalleryVideos() {
+    const grid = document.getElementById('gallery-grid');
+    if (!grid) return;
+    if (galleryVideoObs) galleryVideoObs.disconnect();
+    if (!('IntersectionObserver' in window)) return;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    galleryVideoObs = new IntersectionObserver((entries) => {
+      entries.forEach((en) => {
+        const v = en.target;
+        if (en.isIntersecting && en.intersectionRatio >= 0.6) {
+          const pr = v.play(); if (pr && pr.catch) pr.catch(() => {});
+        } else { v.pause(); }
+      });
+    }, { root: grid, threshold: [0, 0.6, 1] });
+    grid.querySelectorAll('video').forEach((v) => galleryVideoObs.observe(v));
   }
 
   // ── Pannello "in primo piano" (solo desktop) ────────────────────
@@ -1714,16 +1814,28 @@
   window.scrollGallery = function(dir) {
     const grid = document.getElementById('gallery-grid');
     if (!grid) return;
-    const card = grid.querySelector('.gallery-item, .gallery-item-embed');
-    const step = card ? (card.offsetWidth + 16) * 2 : 460; // scorre di ~2 card per volta
-    grid.scrollBy({ left: dir * step, behavior: 'smooth' });
+    grid.scrollBy({ left: dir * galleryStep(), behavior: 'smooth' });
   };
+
+  // Larghezza di una card + spazio, e quante card entrano nel carosello
+  function galleryMetrics() {
+    const grid = document.getElementById('gallery-grid');
+    const card = grid && grid.querySelector('.gallery-item, .gallery-item-embed');
+    if (!card) return { unit: 0, perView: 1 };
+    const gap = parseFloat(getComputedStyle(grid).columnGap || getComputedStyle(grid).gap) || 16;
+    const unit = card.offsetWidth + gap;
+    return { unit, perView: Math.max(1, Math.round((grid.clientWidth + gap) / unit)) };
+  }
+  function galleryStep() {
+    const m = galleryMetrics();
+    return m.unit ? m.unit * m.perView : 460; // scorre di una "pagina" di card
+  }
 
   function renderGalleryDots(count) {
     const dots = document.getElementById('gallery-dots');
     if (!dots) return;
     if (!count) { dots.innerHTML = ''; return; }
-    const groups = Math.max(1, Math.ceil(count / 3)); // un puntino ogni ~3 post visibili
+    const groups = Math.max(1, Math.ceil(count / galleryMetrics().perView)); // un puntino per "pagina"
     dots.innerHTML = Array.from({ length: groups }).map((_, i) =>
       `<span data-i="${i}" class="${i === 0 ? 'active' : ''}"></span>`).join('');
   }
@@ -1753,6 +1865,19 @@
     grid.addEventListener('scroll', updateGalleryArrows, { passive: true });
     if (galleryDragInit) return; // listener di drag già agganciati una volta, il grid è sempre lo stesso nodo
     galleryDragInit = true;
+
+    const dotsEl = document.getElementById('gallery-dots');
+    if (dotsEl) dotsEl.addEventListener('click', (e) => {
+      const s = e.target.closest('span[data-i]'); if (!s) return;
+      const n = dotsEl.querySelectorAll('span').length;
+      const max = grid.scrollWidth - grid.clientWidth;
+      grid.scrollTo({ left: n > 1 ? max * (Number(s.dataset.i) / (n - 1)) : 0, behavior: 'smooth' });
+    });
+    let rsz;
+    window.addEventListener('resize', () => {
+      clearTimeout(rsz);
+      rsz = setTimeout(() => { renderGalleryDots(currentGalleryPosts.length); updateGalleryArrows(); }, 150);
+    });
 
     let isDown = false, startX = 0, startScroll = 0, moved = false;
     grid.addEventListener('mousedown', (e) => {
