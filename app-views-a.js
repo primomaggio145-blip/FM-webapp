@@ -1556,7 +1556,8 @@ const EventoForm = ({ initial, students, brani:_braniEv, docenti:_docentiEv, cou
                 , React.createElement(Textarea, { label: "Note interne" , value: f.note, onChange: e=>set("note",e.target.value), placeholder: "Note riservate alla segreteria..."   , __self: this, __source: {fileName: _jsxFileName, lineNumber: 8458}})
       )
 
-      , React.createElement('div', { style: {padding:"14px 24px",borderTop:"1px solid "+C.border,display:"flex",justifyContent:"flex-end",gap:10}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 8461}}
+      , /* [FM-FIX-EVENTO-FOOTER] pulsanti sempre visibili, sopra il menu in basso su mobile/PWA */
+      React.createElement('div', { style: {padding:"14px 24px",borderTop:"1px solid "+C.border,position:"sticky",bottom:0,background:C.surface,zIndex:2,paddingBottom:window.innerWidth<=767?"calc(env(safe-area-inset-bottom,0px) + 74px)":"14px",display:"flex",justifyContent:"flex-end",gap:10}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 8461}}
         , React.createElement(Btn, { variant: "secondary", onClick: onClose, __self: this, __source: {fileName: _jsxFileName, lineNumber: 8462}}, "Annulla")
         , React.createElement(Btn, { onClick: ()=>{if(!(f.titolo||'').trim()||!f.data)return alert("Titolo e data obbligatori");onSave({...f,id:f.id||uid()});}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 8463}}
           , React.createElement(Ic, { n: "check", size: 14, stroke: "#ffffff", __self: this, __source: {fileName: _jsxFileName, lineNumber: 8464}}), initial && initial.id?"Salva modifiche":"Crea evento"
