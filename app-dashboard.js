@@ -3127,11 +3127,11 @@ const DashboardView = ({ appUser, onNavigate, config:propConfig, setConfig:propS
                       value: (()=>{ const p=_lessons.filter(l=>matchDocLezione(l)&&(l.date||l.data||"")>=yyyymmdd(oggi)).sort((a,b)=>(a.date||a.data||"").localeCompare(b.date||b.data||""))[0]; return p?new Date((p.date||p.data)+"T00:00:00").toLocaleDateString("it-IT",{day:"numeric",month:"short"}):"—"; })(),
                       sub: "data più vicina", hex: C.gold, onClick: () => onNavigate('calendario')})
                   , React.createElement(KpiCard, { icon: "euro", label: "Compenso mese",
-                      value: fmt((()=>{
+                      value: '€ ' + fmNumEuro((()=>{
                         const m=oggi.getMonth()+1, y=oggi.getFullYear();
                         // Compenso da lezioni × tariffa oraria — [FM-DASH-COMPENSO-ALLINEATO] stessa regola di lezioniMese()
                         // (Anagrafica Docenti): presente/assente/recupero/non recuperata, prove escluse (isLezionePagabile)
-                        const compensoLezioni = _lessons.filter(l=>matchDocLezione(l)&&isLezionePagabile(l)&&l.date&&new Date(l.date+"T00:00:00").getMonth()+1===m&&new Date(l.date+"T00:00:00").getFullYear()===y).length * (myDocRecord?myDocRecord.tariffaOra||0:0);
+                        const compensoLezioni = !myDocRecord ? 0 : fmCompensoLezioni(_lessons.filter(l=>matchDocLezione(l)&&isLezionePagabile(l)&&l.date&&new Date(l.date+"T00:00:00").getMonth()+1===m&&new Date(l.date+"T00:00:00").getFullYear()===y), myDocRecord).tot;   // [FM-COMPENSO-A-ORE]
                         // + Altre competenze registrate nel mese (spese con docenteId collegato: compensi extra, rimborsi, bonus)
                         // stessa logica di stipendioMese() nell'Anagrafica Docenti (compensi già versati esclusi, acconti sottratti) — campo "mese" nelle spese è 0-indexed
                         const altreCompetenze = myDocRecord
@@ -3517,8 +3517,8 @@ const DashboardView = ({ appUser, onNavigate, config:propConfig, setConfig:propS
                                 myDocRecord && matchDocLezione(l) && isLezionePagabile(l) &&
                                 l.date && new Date(l.date+"T00:00:00").getFullYear()===annoC
                               );
-                              const compensoLezMese = lezMeseDoc.length * (myDocRecord ? myDocRecord.tariffaOra||0 : 0);
-                              const compensoLezAnno = lezAnnoDoc.length * (myDocRecord ? myDocRecord.tariffaOra||0 : 0);
+                              const compensoLezMese = fmCompensoLezioni(lezMeseDoc, myDocRecord).tot;
+                              const compensoLezAnno = fmCompensoLezioni(lezAnnoDoc, myDocRecord).tot;
                               // Altre competenze registrate (spese con docenteId collegato: compensi extra, rimborsi, bonus)
                               // stessa logica di stipendioMese() nell'Anagrafica Docenti (compensi già versati esclusi, acconti sottratti) — campo "mese" nelle spese è 0-indexed
                               const altreCompetenzeMese = myDocRecord
@@ -3535,8 +3535,8 @@ const DashboardView = ({ appUser, onNavigate, config:propConfig, setConfig:propS
                                 , React.createElement('div', {style:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8,marginBottom:12}}
                                   , [
                                       {label:"Lezioni mese",  value:lezMeseDoc.length, hex:C.teal, monetary:false},
-                                      {label:`Compenso ${MESI_N[meseC-1]}`, value:fmt(compMese), hex:C.green, monetary:true},
-                                      {label:`Totale ${annoC}`, value:fmt(compAnno), hex:C.gold, monetary:true},
+                                      {label:`Compenso ${MESI_N[meseC-1]}`, value:'€ '+fmNumEuro(compMese), hex:C.green, monetary:true},
+                                      {label:`Totale ${annoC}`, value:'€ '+fmNumEuro(compAnno), hex:C.gold, monetary:true},
                                     ].map(k=>
                                       React.createElement('div', {key:k.label, style:{background:C.bg,border:`1px solid ${C.border}`,borderRadius:8,padding:"10px 12px",textAlign:"center"}}
                                         , React.createElement('div', {style:{fontFamily:"'Oswald',sans-serif",fontSize:18,fontWeight:600,color:k.hex,lineHeight:1,
@@ -3565,7 +3565,7 @@ const DashboardView = ({ appUser, onNavigate, config:propConfig, setConfig:propS
                                             )
                                         )
                                         , React.createElement('div',{style:{textAlign:"right"}}
-                                          , React.createElement('div',{style:{fontFamily:"'Oswald',sans-serif",fontSize:15,fontWeight:600,color:C.green}},fmt(myDocRecord?myDocRecord.tariffaOra||0:0))
+                                          , React.createElement('div',{style:{fontFamily:"'Oswald',sans-serif",fontSize:15,fontWeight:600,color:C.green}},'€ '+fmNumEuro(fmImportoLezione(l, myDocRecord)))
                                           , React.createElement('div',{style:{fontSize:9,color:C.textDim}},l.attendance)
                                         )
                                       )

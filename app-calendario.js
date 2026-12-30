@@ -10795,7 +10795,8 @@ const CollectiveLessonForm = ({ initial, duplicata, courses, students, docenti:_
             onChange: e=>set("hour",e.target.value), error: err.hour, __self: this, __source: {fileName: _jsxFileName, lineNumber: 5545}})
           , React.createElement(Sel, { label: "Durata", value: String(form.durata||60),
             onChange: e=>set("durata",parseInt(e.target.value)),
-            options: [{value:"45",label:"45 min"},{value:"60",label:"60 min"},{value:"90",label:"1h 30min"},{value:"120",label:"2 ore"}]})
+            // [FM-COMPENSO-A-ORE] la durata determina il compenso di prove e convocazioni: servono anche 15/30/75/105 e i valori liberi della tab PROVE
+            options: [...new Set([15,30,45,60,75,90,105,120,Number(form.durata)||60])].sort((a,b)=>a-b).map(m=>({value:String(m),label:fmDurataTesto(m)}))})
           , React.createElement(Sel, { label: "Sala *", value: form.room,
             onChange: e=>{ set("room",e.target.value); setErr(p=>({...p,room:undefined})); }, options: opzioniSala(initial&&initial.room), error: err.room })
         )
@@ -15772,7 +15773,7 @@ const SpesaForm = ({ initial, onSave, onClose, docenti:_docentiFSp, categorie:_c
         return ly===Number(f.anno) && lm===Number(f.mese)+1;
       })
     : [];
-  const compensoLordoSuggerito = docenteSel ? lezioniCompensoSF.length * (Number(docenteSel.tariffaOra)||0) : 0;
+  const compensoLordoSuggerito = docenteSel ? fmCompensoLezioni(lezioniCompensoSF, docenteSel).tot : 0;   // [FM-COMPENSO-A-ORE]
   const importoSuggerito = Math.max(0, Math.round((compensoLordoSuggerito - totaleAcconti)*100)/100);
 
   return (
@@ -15823,7 +15824,7 @@ const SpesaForm = ({ initial, onSave, onClose, docenti:_docentiFSp, categorie:_c
             , tipoDocente==='compenso' && docenteSel && (
               React.createElement('div', { style: {padding:"12px 14px", background:C.goldBg, borderRadius:8, border:`1px solid ${C.goldDim}`, fontSize:12, display:"flex", flexDirection:"column", gap:6} }
                 , React.createElement('div', null
-                  , React.createElement('strong', null, lezioniCompensoSF.length), " lezioni × ", fmt(Number(docenteSel.tariffaOra)||0), " = ", React.createElement('strong', null, fmt(compensoLordoSuggerito)), " compenso lordo stimato per ", MESI[f.mese], " ", f.anno
+                  , React.createElement('strong', null, lezioniCompensoSF.length), " lezioni: ", fmFormulaCompenso(lezioniCompensoSF, docenteSel), " = ", React.createElement('strong', null, '€ '+fmNumEuro(compensoLordoSuggerito)), " compenso lordo stimato per ", MESI[f.mese], " ", f.anno
                 )
                 , acconti.length > 0 && (
                   React.createElement('div', null
@@ -15831,7 +15832,7 @@ const SpesaForm = ({ initial, onSave, onClose, docenti:_docentiFSp, categorie:_c
                   )
                 )
                 , React.createElement('div', { style: {display:"flex", alignItems:"center", justifyContent:"space-between"} }
-                  , React.createElement('span', null, "Da versare suggerito: ", React.createElement('strong', {style:{color:C.gold}}, fmt(importoSuggerito)))
+                  , React.createElement('span', null, "Da versare suggerito: ", React.createElement('strong', {style:{color:C.gold}}, '€ '+fmNumEuro(importoSuggerito)))
                   , React.createElement('button', { onClick: ()=>set("importo", String(importoSuggerito)),
                       style:{padding:"5px 12px", borderRadius:6, border:"none", background:C.gold, color:"#fff", fontSize:11, fontWeight:700, cursor:"pointer", fontFamily:"'Open Sans',sans-serif"} }
                     , "Usa questo importo"
@@ -15909,7 +15910,7 @@ const SpesaForm = ({ initial, onSave, onClose, docenti:_docentiFSp, categorie:_c
                   , React.createElement('span',{style:{fontFamily:"'Oswald',sans-serif",fontSize:17,fontWeight:600,color:C.teal}}, fmt(tot))
                 )
                 , Object.keys(perMetodo).length>0 && React.createElement('div',{style:{fontSize:12,color:C.textMuted}}, Object.entries(perMetodo).map(([m,n])=>`${m}: ${fmt(n)}`).join("  ·  "))
-                , tipoDocente==='compenso' && docenteSel && React.createElement('div',{style:{fontSize:11,color:C.textDim}}, `Da versare suggerito per le lezioni del mese: ${fmt(importoSuggerito)}`)
+                , tipoDocente==='compenso' && docenteSel && React.createElement('div',{style:{fontSize:11,color:C.textDim}}, `Da versare suggerito per le lezioni del mese: € ${fmNumEuro(importoSuggerito)}`)
               );
             })()
         )

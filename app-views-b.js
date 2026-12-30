@@ -70,11 +70,11 @@ const fmQuotaDiAllievo = (q, s) => {
 // versati: TUTTE le spese con docenteId del mese (compensi, acconti, extra) = già versato al docente
 // extraVoci: (compatibilità) usato solo se versati non è passato
 // lezioni: lezioni del docente nel mese che contano per il compenso (output di lezioniMese)
-// tariffa: compenso per lezione del docente (tariffaOra)
+// docente: record del docente → importo di ogni lezione da fmImportoLezione ([FM-COMPENSO-A-ORE]: prove concerto e convocazioni a ore)
 // compensazione: quote da allievo del docente stesso (o dei figli) trattenute dal compenso
 // (output .totale di fmCalcCompensazioneMese) — riduce quanto resta da versare.
-const fmCalcBilancioDocente = ({ allieviD, entrate, m, y, compensoLezioni, extraVoci, lezioni, tariffa, versati, compensazione }) => {
-  const tar = Number(tariffa) || 0;
+const fmCalcBilancioDocente = ({ allieviD, entrate, m, y, compensoLezioni, extraVoci, lezioni, docente, versati, compensazione }) => {
+  const impLez = (arr) => fmCompensoLezioni(arr, docente).tot;
   const lezArr = Array.isArray(lezioni) ? lezioni : null;
   const lezAttribuite = new Set();
   const quoteMese = (entrate || []).filter(e => e && (e.categoria || 'quota') === 'quota'
@@ -112,7 +112,7 @@ const fmCalcBilancioDocente = ({ allieviD, entrate, m, y, compensoLezioni, extra
       : metodiReali.sort((p, q) => q[1] - p[1])[0][0];
     righe.push({
       s, corsi: s._corsiConDocente || [], quotaParte, nTot, stato,
-      nLez: lezS.length, compLez: lezS.length * tar, metodoDocente,
+      nLez: lezS.length, compLez: impLez(lezS), formulaLez: fmFormulaCompenso(lezS, docente), metodoDocente,
       daDefinire: !!motivoDaDefinire, motivoDaDefinire,
       pagatoTot, pagatoQuota: pagatoTot * quotaParte, previsto,
       daIncassare: stato === 'pagato' ? 0 : previsto,
@@ -131,8 +131,9 @@ const fmCalcBilancioDocente = ({ allieviD, entrate, m, y, compensoLezioni, extra
   // [FM-BILANCIO-BANCA] parte di BANCA attribuita d'ufficio (metodo non ricavabile dalla quota)
   const pagaDocenteDaDefinire = righe.reduce((t, r) => t + (r.daDefinire && r.compLez > 0 ? r.compLez : 0), 0);
   // Lezioni non attribuibili a un allievo in elenco (collettive, allievi di altri anni, ecc.)
-  const lezNonAttribuite = lezArr ? lezArr.filter(l => !lezAttribuite.has(l)).length : 0;
-  const compLezNonAttribuite = lezNonAttribuite * tar;
+  const lezNonAttrArr = lezArr ? lezArr.filter(l => !lezAttribuite.has(l)) : [];
+  const lezNonAttribuite = lezNonAttrArr.length;
+  const compLezNonAttribuite = impLez(lezNonAttrArr);
   const voci = Array.isArray(versati) ? versati : (extraVoci || []);
   const sommaTipo = (t) => voci.filter(v => fmTipoVoceDocente(v) === t).reduce((a, v) => a + (Number(v.importo) || 0), 0);
   const extra   = sommaTipo('extra');
@@ -145,7 +146,7 @@ const fmCalcBilancioDocente = ({ allieviD, entrate, m, y, compensoLezioni, extra
   const versatoPerTipo = { compenso: sommaTipo('compenso'), acconto: acconti, extra };
   // Costo del docente per la scuola nel mese = lezioni × tariffa + extra.
   // Gli acconti sono una PARTE già anticipata di questo importo (non un costo in più).
-  const compLezTot = lezArr ? lezArr.length * tar : (Number(compensoLezioni) || 0);
+  const compLezTot = lezArr ? impLez(lezArr) : (Number(compensoLezioni) || 0);
   const compenso = compLezTot + extra;
   return {
     righe, incassato, daIncassare, metodiTot, compensoLezioni: compLezTot,
@@ -671,8 +672,10 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
   // cui è stato richiesto (non sommato come competenza extra) — altrimenti finirebbe pagato due volte.
   const totaleAltreCompetenzeMese = (d, m, y) => altreCompetenzeMese(d,m,y).reduce((t,s)=>t+(s.isAcconto ? -(Number(s.importo)||0) : (Number(s.importo)||0)), 0);
 
+  // [FM-COMPENSO-A-ORE] compenso delle sole lezioni del mese (prove concerto e convocazioni a minuti effettivi)
+  const compensoLezMese = (d, m, y) => fmCompensoLezioni(lezioniMese(d,m,y), d).tot;
   // Compenso mensile = lezioni (presente/assente/recupero/non recuperata) × tariffa oraria + altre competenze registrate nel mese
-  const stipendioMese = (d, m=curMonth, y=curYear) => lezioniMese(d,m,y).length * d.tariffaOra + totaleAltreCompetenzeMese(d,m,y);
+  const stipendioMese = (d, m=curMonth, y=curYear) => compensoLezMese(d,m,y) + totaleAltreCompetenzeMese(d,m,y);
 
   // Tutte le lezioni del mese di un docente (per conteggio totale)
   const tutteLezioniMese = (d, m, y) => lessons.filter(l => {
@@ -946,11 +949,11 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
       const nLez = lezM.length;
       const b = fmCalcBilancioDocente({
         allieviD: allievi(d), entrate: entrateDV, m, y,
-        lezioni: lezM, tariffa: Number(d.tariffaOra)||0,
+        lezioni: lezM, docente: d,
         versati: versatiDocenteMese(d, m, y),
         compensazione: compensazioneMese(d, m, y).totale, // [FM-COMPENSAZIONE-DOCENTE]
       });
-      return { d, nLez, b };
+      return { d, nLez, formula: fmFormulaCompenso(lezM, d), b };
     }).filter(x => x.b.righe.length > 0 || x.nLez > 0 || x.b.compenso > 0 || x.b.versato > 0);
     const tot = dati.reduce((t, x) => ({
       incassato: t.incassato + x.b.incassato, daIncassare: t.daIncassare + x.b.daIncassare,
@@ -1070,13 +1073,13 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
       , React.createElement('div', {style:{height:10}})
       , dati.length === 0 && React.createElement('div', {style:{padding:40,textAlign:'center',color:C.textMuted,fontSize:13,background:C.surface,border:`1px solid ${C.border}`,borderRadius:12}}, `Nessun dato per ${MESI_L[m-1]} ${y}.`)
       /* card per docente */
-      , dati.map(({ d, nLez, b }) => {
+      , dati.map(({ d, nLez, formula, b }) => {
           const aperto = bilEspanso === d.id;
           return React.createElement('div', {key:d.id, style:{background:C.surface,border:`1px solid ${C.border}`,borderLeft:`4px solid ${d.colore||C.gold}`,borderRadius:12,marginBottom:12,overflow:'hidden'}}
             , React.createElement('div', {onClick:()=>setBilEspanso(aperto?null:d.id), style:{padding:'14px 16px',cursor:'pointer',display:'flex',flexWrap:'wrap',gap:12,alignItems:'center'}}
               , React.createElement('div', {style:{flex:'1 1 200px',minWidth:0}}
                 , React.createElement('div', {style:{fontSize:15,fontWeight:600}}, d.nome)
-                , React.createElement('div', {style:{fontSize:12,color:C.textMuted}}, `${b.righe.length} allievi · ${nLez} lezioni × ${eur(d.tariffaOra)}`)
+                , React.createElement('div', {style:{fontSize:12,color:C.textMuted}}, `${b.righe.length} allievi · ${nLez} lezioni · ${formula}`)
               )
               , [
                   {l:'Incassato', v:eur(b.incassato), c:C.green},
@@ -1094,7 +1097,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
             , aperto && React.createElement('div', {style:{borderTop:`1px solid ${C.border}`,padding:'12px 16px',background:C.bg}}
               /* composizione compenso */
               , React.createElement('div', {style:{display:'flex',gap:16,flexWrap:'wrap',fontSize:12,color:C.textMuted,marginBottom:10}}
-                , React.createElement('span', null, 'Lezioni: ', React.createElement('b', {style:{color:C.text}}, `${nLez} × ${eur(d.tariffaOra)} = ${eur(b.compensoLezioni)}`))
+                , React.createElement('span', null, 'Lezioni: ', React.createElement('b', {style:{color:C.text}}, `${formula} = ${eur(b.compensoLezioni)}`))
                 , React.createElement('span', null, 'Extra: ', React.createElement('b', {style:{color:C.text}}, eur(b.extra)))
                 , React.createElement('span', null, 'Dovuto: ', React.createElement('b', {style:{color:C.orange}}, eur(b.compenso)))
                 , React.createElement('span', null, 'Già versato: ', React.createElement('b', {style:{color:C.blue}}, eur(b.versato)))
@@ -1162,7 +1165,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
                         , td(r.nLez > 0
                             ? React.createElement('div', null
                                 , React.createElement('div', {style:{fontWeight:700,color:C.orange}}, eur(r.compLez))
-                                , React.createElement('div', {style:{fontSize:10,color:C.textDim}}, `${r.nLez} × ${eur(d.tariffaOra)}`))
+                                , React.createElement('div', {style:{fontSize:10,color:C.textDim}}, r.formulaLez))
                             : React.createElement('span', {style:{color:C.textDim}}, '0'), {textAlign:'right',whiteSpace:'nowrap'})
                         , td(r.nLez > 0
                             ? React.createElement('div', null
@@ -1273,7 +1276,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
                   {label:"Allievi",  value:all.length,                                      hex:d.colore},
                   {label:"Lez/mese", value:tutteLezioniMese(d,curMonth,curYear).length,        hex:_optionalChain([selected, 'optionalAccess', _88 => _88.id])===d.id?d.colore:C.textMuted},
                   // Compenso visibile sempre (docente vede solo sé stesso nella lista)
-                  {label:"Compenso mese", value:`€${stipendioMese(d).toLocaleString("it-IT")}`, hex:C.green},
+                  {label:"Compenso mese", value:`€${fmNumEuro(stipendioMese(d))}`, hex:C.green},
                 ].map(s=>(
                   React.createElement('div', { key: s.label, style: {textAlign:"center"}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 9999}}
                     , React.createElement('div', { style: {fontFamily:"'Oswald',sans-serif",fontSize:22,fontWeight:600,color:s.hex,lineHeight:1}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 10000}}, s.value)
@@ -1340,9 +1343,9 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
   const altrePrev  = altreCompetenzeMese(selected, lezPrevM, lezPrevY);
   const totAltreSel  = altreSel.reduce((t,s)=>t+(s.isAcconto ? -(Number(s.importo)||0) : (Number(s.importo)||0)), 0);
   const totAltrePrev = altrePrev.reduce((t,s)=>t+(s.isAcconto ? -(Number(s.importo)||0) : (Number(s.importo)||0)), 0);
-  const stipLezSel  = lezSel.length * selected.tariffaOra;
+  const stipLezSel  = fmCompensoLezioni(lezSel, selected).tot;
   const stipSel  = stipLezSel + totAltreSel;
-  const stipPrev = lezPrev.length * selected.tariffaOra + totAltrePrev;
+  const stipPrev = fmCompensoLezioni(lezPrev, selected).tot + totAltrePrev;
   // [FM-COMPENSAZIONE-DOCENTE] quote da allievo (sé stesso / figli) trattenute dal compenso del mese
   const allieviCompSel = allieviCompDi(selected);
   const haCompSel = allieviCompSel.length > 0;
@@ -1356,9 +1359,10 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
     lezSel.forEach(l => {
       const nome = (l.student || l.courseId || '—');
       const key = (l.studentId != null && l.studentId !== '') ? 'id:' + String(l.studentId) : 'nm:' + String(nome).trim().toLowerCase();
-      if (!mp.has(key)) mp.set(key, { key, nome, tot: 0, presente: 0, assente: 0, recupero: 0, nonRecuperata: 0 });
+      if (!mp.has(key)) mp.set(key, { key, nome, tot: 0, imp: 0, presente: 0, assente: 0, recupero: 0, nonRecuperata: 0 });
       const r = mp.get(key);
       r.tot++;
+      r.imp += fmImportoLezione(l, selected);
       if (l.attendance === 'presente') r.presente++;
       else if (l.attendance === 'assente') r.assente++;
       else if (l.attendance === 'recupero') r.recupero++;
@@ -1370,8 +1374,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
   // andamento anno scolastico (tutte le lezioni per il grafico)
   const andamento = MESI_AS.map(x => {
     const n = tutteLezioniMese(selected, x.m, x.y).length;
-    const nComp = lezioniMese(selected, x.m, x.y).length;
-    const comp = nComp*selected.tariffaOra + totaleAltreCompetenzeMese(selected, x.m, x.y);
+    const comp = compensoLezMese(selected, x.m, x.y) + totaleAltreCompetenzeMese(selected, x.m, x.y);
     return { label:MESI_LABEL_S[x.m-1], n, comp, m:x.m, y:x.y,
              isSel: x.m===selMese.m && x.y===selMese.y, isFut: isFuture(x) };
   });
@@ -1417,7 +1420,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
         , React.createElement('div', { style: {fontSize:11,color:C.textDim}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 10086}}
           , tipo==="lezioni"
             ? `Totale: ${andamento.reduce((t,x)=>t+x.n,0)} lezioni`
-            : `Totale: €${andamento.reduce((t,x)=>t+x.comp,0).toLocaleString("it-IT")}`
+            : `Totale: €${fmNumEuro(andamento.reduce((t,x)=>t+x.comp,0))}`
         )
       )
       , React.createElement('div', { style: {display:"flex",alignItems:"flex-end",gap:4,height:80}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 10092}}
@@ -1491,8 +1494,8 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
             {label:"Allievi totali",  value:all.length,                          hex:selected.colore, money:false},
             {label:`Lez. ${MESI_LABEL_S[selMese.m-1]}`, value:lezSelAll.length, hex:C.textMuted, money:false},
             // Tariffa e Compenso sempre visibili (docente vede solo sé stesso)
-            {label:"Tariffa/ora",     value:`€${selected.tariffaOra}`,           hex:C.gold, money:true},
-            {label:`Compenso ${MESI_LABEL_S[selMese.m-1]}`, value:`€${stipSel.toLocaleString("it-IT")}`, hex:C.green, money:true},
+            {label:"Tariffa/ora",     value:`€${fmNumEuro(selected.tariffaOra)}`,           hex:C.gold, money:true},
+            {label:`Compenso ${MESI_LABEL_S[selMese.m-1]}`, value:`€${fmNumEuro(stipSel)}`, hex:C.green, money:true},
           ].map(k=>(
             React.createElement('div', { key: k.label, style: {background:C.bg,borderRadius:10,padding:"12px 14px",border:`1px solid ${C.border}`}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 10149}}
               , React.createElement('div', { style: {fontFamily:"'Oswald',sans-serif",fontSize:"clamp(20px,5vw,26px)",fontWeight:600,color:k.hex,lineHeight:1,
@@ -1532,7 +1535,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
             {label:"Corsi Assegnati", value:corsiAssegnatiDocente(selected), icon:"music"},
             // Contratto e tariffa sempre visibili (docente vede solo sé stesso)
             {label:"Tipo contratto", value:selected.contratto||"—", icon:"tag"},
-            {label:"Tariffa oraria", value:`€${selected.tariffaOra}/h`, icon:"euro"},
+            {label:"Tariffa oraria", value:`€${fmNumEuro(selected.tariffaOra)}/h`, icon:"euro"},
             {label:"Data inizio", value:selected.dataInizio||"—", icon:"calendar"},
           ].map(f=>(
             React.createElement('div', { key: f.label, style: {background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"14px 18px",display:"flex",alignItems:"center",gap:12}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 10181}}
@@ -1839,16 +1842,16 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
           /* KPI mese selezionato */
           , React.createElement('div', { style: {display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:12,marginBottom:16}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 10428}}
             , [
-              {label:"Tariffa oraria",    value:`€${selected.tariffaOra}`,             desc:"Base contrattuale",      hex:C.gold},
+              {label:"Tariffa oraria",    value:`€${fmNumEuro(selected.tariffaOra)}`,             desc:"Base contrattuale",      hex:C.gold},
               {label:`Lezioni ${MESI_LABEL_S[selMese.m-1]} ${selMese.y}`, value:lezSel.length,
                desc: lezSel.length>lezPrev.length?`+${lezSel.length-lezPrev.length} vs mese prec.`:
                      lezSel.length<lezPrev.length?`${lezSel.length-lezPrev.length} vs mese prec.`:"= mese prec.",
                hex:selected.colore},
               {label:`Compenso ${MESI_LABEL_S[selMese.m-1]}`,
-               value:`€${stipSel.toLocaleString("it-IT")}`,
+               value:`€${fmNumEuro(stipSel)}`,
                desc: totAltreSel!==0
-                 ? `di cui €${totAltreSel.toLocaleString("it-IT")} altre competenze`
-                 : `mese prec.: €${stipPrev.toLocaleString("it-IT")}`,
+                 ? `di cui €${fmNumEuro(totAltreSel)} altre competenze`
+                 : `mese prec.: €${fmNumEuro(stipPrev)}`,
                hex:C.green},
               /* [FM-COMPENSAZIONE-DOCENTE] */
               ...(haCompSel ? [
@@ -1857,7 +1860,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
                  desc: compSel.daRegistrare>0 ? `di cui €${compSel.daRegistrare.toLocaleString("it-IT")} da registrare` : "quote da allievo trattenute",
                  hex:C.purple||C.gold},
                 {label:`Netto da ricevere`,
-                 value:`${nettoSel<0?"-":""}€${Math.abs(nettoSel).toLocaleString("it-IT")}`,
+                 value:`${nettoSel<0?"-":""}€${fmNumEuro(Math.abs(nettoSel))}`,
                  desc: nettoSel<0 ? "le quote superano il compenso" : "compenso − compensazione",
                  hex:nettoSel<0?C.red:C.teal},
               ] : []),
@@ -1881,7 +1884,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
                     title: nascondiLezPagate ? "Mostra l'elenco delle lezioni pagate" : "Nascondi l'elenco delle lezioni pagate",
                     style: {padding:"4px 10px",borderRadius:8,border:`1px solid ${C.border}`,background:C.bg,color:C.textMuted,fontSize:11,fontWeight:600,cursor:"pointer",fontFamily:"'Open Sans',sans-serif",whiteSpace:"nowrap"}
                   }, nascondiLezPagate ? `Mostra lezioni pagate (${lezSel.length})` : "Nascondi lezioni pagate")
-                , React.createElement('span', { style: {fontSize:13,color:C.green,fontWeight:600}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 10453}}, "€", stipLezSel.toLocaleString("it-IT"))
+                , React.createElement('span', { style: {fontSize:13,color:C.green,fontWeight:600}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 10453}}, "€", fmNumEuro(stipLezSel))
               )
             )
             , (lezSel.length===0 && lezSelProva.length===0) ? (
@@ -1890,7 +1893,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
               )
             ) : (
               [...(nascondiLezPagate ? [] : lezSel.map(l=>({...l, __prova:false}))), ...lezSelProva.map(l=>({...l, __prova:true}))]
-                .sort((a,b)=>a.date.localeCompare(b.date))
+                .sort(fmCmpDataOra)   /* [FM-COMPENSO-ORDINE] data, poi orario */
                 .map((l,i,arr)=>(
                 React.createElement('div', { key: l.id, style: {display:"grid",gridTemplateColumns:"90px 1fr auto",gap:12,alignItems:"center",
                   padding:"11px 20px",borderBottom:i<arr.length-1?`1px solid ${C.border}`:"none",
@@ -1914,7 +1917,8 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
                   , React.createElement('div', { style: {textAlign:"right",display:"flex",alignItems:"center",gap:8}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 10470}}
                     , l.__prova
                       ? React.createElement('div', { style: {fontSize:12,color:C.textDim,fontStyle:"italic"}}, "non pagata")
-                      : React.createElement('div', { style: {fontSize:13,fontWeight:600,color:C.green}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 10471}}, "€", selected.tariffaOra)
+                      : React.createElement('div', { style: {fontSize:13,fontWeight:600,color:C.green}}, "€", fmNumEuro(fmImportoLezione(l, selected))
+                          , fmPagataAOre(l, selected) && React.createElement('div', { title: `Pagata a ore effettive: €${fmNumEuro(selected.tariffaOra)}/h × ${fmMinutiLezione(l)} min`, style: {fontSize:10,fontWeight:400,color:C.textDim,whiteSpace:"nowrap"} }, fmMinutiLezione(l), " min"))
                     , l.attendance && React.createElement(Badge, { label: (typeof ATT_STYLES!=="undefined"&&ATT_STYLES[l.attendance]&&ATT_STYLES[l.attendance].label) || l.attendance, color: l.attendance==="presente"?"green":l.attendance==="assente"?"red":"gold", __self: this, __source: {fileName: _jsxFileName, lineNumber: 10472}})
                   )
                 )
@@ -1939,13 +1943,13 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
                     )
                   )
                   , React.createElement('div', { style: {fontFamily:"'Oswald',sans-serif",fontSize:18,fontWeight:600,color:selected.colore||C.gold,minWidth:28,textAlign:"right"}, title: "Lezioni pagate" }, r.tot)
-                  , React.createElement('div', { style: {fontSize:13,fontWeight:600,color:C.green,minWidth:60,textAlign:"right"} }, "€", (r.tot*(Number(selected.tariffaOra)||0)).toLocaleString("it-IT"))
+                  , React.createElement('div', { style: {fontSize:13,fontWeight:600,color:C.green,minWidth:60,textAlign:"right"} }, "€", fmNumEuro(r.imp))
                 )
               ))
               , React.createElement('div', { style: {display:"grid",gridTemplateColumns:"1fr auto auto",gap:14,alignItems:"center",padding:"10px 20px",background:C.bg} }
                 , React.createElement('div', { style: {fontSize:12,fontWeight:700,color:C.textMuted,textTransform:"uppercase",letterSpacing:"0.07em"} }, "Totale")
                 , React.createElement('div', { style: {fontFamily:"'Oswald',sans-serif",fontSize:18,fontWeight:600,minWidth:28,textAlign:"right"} }, lezSel.length)
-                , React.createElement('div', { style: {fontSize:13,fontWeight:700,color:C.green,minWidth:60,textAlign:"right"} }, "€", stipLezSel.toLocaleString("it-IT"))
+                , React.createElement('div', { style: {fontSize:13,fontWeight:700,color:C.green,minWidth:60,textAlign:"right"} }, "€", fmNumEuro(stipLezSel))
               )
             )
           )
@@ -2041,7 +2045,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
                   const n  = lezioniMese(selected,x.m,x.y).length;
                   const np = lezioniMese(selected,pm,py).length;
                   const extra = totaleAltreCompetenzeMese(selected, x.m, x.y);
-                  const c  = n * selected.tariffaOra;
+                  const c  = compensoLezMese(selected, x.m, x.y);
                   const delta = n - np;
                   // TOTALE da versare = compenso lezioni + extra (competenze aggiuntive) − acconti.
                   // totaleAltreCompetenzeMese è già una somma algebrica: gli acconti vi entrano col segno meno.
@@ -2074,7 +2078,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
                         , isF?"—":n
                       )
                       , React.createElement('td', { style: {padding:"11px 18px",fontSize:14,fontWeight:600,color:isF?C.textDim:n>0?C.green:C.textDim}}
-                        , isF?"—":n>0?`€${c.toLocaleString("it-IT")}`:"—"
+                        , isF?"—":n>0?`€${fmNumEuro(c)}`:"—"
                       )
                       , React.createElement('td', { style: {padding:"11px 18px",fontSize:13,fontWeight:extra!==0?600:400,color:isF?C.textDim:extra>0?C.gold:extra<0?C.red:C.textDim}}
                         , isF?"—":extra!==0?`${extra<0?"-":""}€${Math.abs(extra).toLocaleString("it-IT")}`:"—"
@@ -2083,7 +2087,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
                         , isF?"—":comp>0?`−€${comp.toLocaleString("it-IT")}`:"—"
                       )
                       , React.createElement('td', { title: haCompSel ? "Compenso + extra − acconti − compensazione quote" : "Compenso + extra − acconti", style: {padding:"11px 18px",fontSize:14,fontWeight:700,color:isF?C.textDim:tot<0?C.red:tot>0?C.teal:C.textDim}}
-                        , isF?"—":(n>0||extra!==0||comp!==0)?`${tot<0?"-":""}€${Math.abs(tot).toLocaleString("it-IT")}`:"—"
+                        , isF?"—":(n>0||extra!==0||comp!==0)?`${tot<0?"-":""}€${fmNumEuro(Math.abs(tot))}`:"—"
                       )
                       , React.createElement('td', { style: {padding:"11px 18px"}}
                         , !isF && np>0 && (
@@ -2105,7 +2109,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
                     , andamento.reduce((t,x)=>t+x.n,0)
                   )
                   , React.createElement('td', { style: {padding:"11px 18px",fontSize:14,fontWeight:600,color:C.green}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 10535}}, "€"
-                    , MESI_AS.reduce((t,x)=>t+lezioniMese(selected,x.m,x.y).length*selected.tariffaOra,0).toLocaleString("it-IT")
+                    , fmNumEuro(MESI_AS.reduce((t,x)=>t+compensoLezMese(selected,x.m,x.y),0))
                   )
                   , (() => { const totExtraAnno = MESI_AS.reduce((t,x)=>t+totaleAltreCompetenzeMese(selected,x.m,x.y),0);
                     return React.createElement('td', { style: {padding:"11px 18px",fontSize:13,fontWeight:600,color:totExtraAnno<0?C.red:C.gold}, __self: this }
@@ -2116,10 +2120,10 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
                     return React.createElement('td', { style: {padding:"11px 18px",fontSize:13,fontWeight:600,color:totCompAnno>0?(C.purple||C.gold):C.textDim} }
                       , totCompAnno>0?`−€${totCompAnno.toLocaleString("it-IT")}`:"—");
                   })()
-                  , (() => { const totNettoAnno = MESI_AS.reduce((t,x)=>t+lezioniMese(selected,x.m,x.y).length*selected.tariffaOra+totaleAltreCompetenzeMese(selected,x.m,x.y)
+                  , (() => { const totNettoAnno = MESI_AS.reduce((t,x)=>t+compensoLezMese(selected,x.m,x.y)+totaleAltreCompetenzeMese(selected,x.m,x.y)
                       - (haCompSel && !isFuture(x) ? compensazioneMese(selected,x.m,x.y,allieviCompSel).totale : 0),0);
                     return React.createElement('td', { title: haCompSel ? "Compenso + extra − acconti − compensazione quote" : "Compenso + extra − acconti", style: {padding:"11px 18px",fontSize:14,fontWeight:700,color:totNettoAnno<0?C.red:C.teal}, __self: this }
-                      , totNettoAnno<0?"-":"", "€", Math.abs(totNettoAnno).toLocaleString("it-IT")
+                      , totNettoAnno<0?"-":"", "€", fmNumEuro(Math.abs(totNettoAnno))
                     );
                   })()
                   , React.createElement('td', { style: {padding:"11px 18px"}, __self: this, __source: {fileName: _jsxFileName, lineNumber: 10538}})
@@ -2134,12 +2138,12 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
               , React.createElement('button', {
                   onClick: () => {
                     const mLabel = MESI_LABEL_L[selMese.m-1] + ' ' + selMese.y;
-                    const lezioni = lezSel.slice().sort((a,b)=>a.date.localeCompare(b.date));
+                    const lezioni = lezSel.slice().sort(fmCmpDataOra);
                     const nLez = lezioni.length;
-                    const totale = nLez * selected.tariffaOra;            // compenso lezioni
+                    const totale = stipLezSel;            // compenso lezioni
                     // Allineato alla colonna TOTALE della tabella: compenso + extra − acconti
                     const _esc = (t) => String(t==null?'':t).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-                    const _eur = (v) => `${v<0?'-':''}€${Math.abs(v).toLocaleString('it-IT')}`;
+                    const _eur = (v) => `${v<0?'-':''}€${fmNumEuro(Math.abs(v))}`;
                     const voci = altreSel.slice().sort((a,b)=>(a.data||"").localeCompare(b.data||""));
                     const totExtra   = voci.filter(v=>!v.isAcconto).reduce((t,v)=>t+(Number(v.importo)||0),0);
                     const totAcconti = voci.filter(v=> v.isAcconto).reduce((t,v)=>t+(Number(v.importo)||0),0);
@@ -2168,7 +2172,7 @@ const DocentiView = ({ students:_studentsRaw, lessons:_lessonsRaw, docenti, setD
                         <td style="padding:8px 12px;font-size:13px;">${l.hour||'—'}</td>
                         <td style="padding:8px 12px;font-size:13px;">${isColl(l)?(l.courseName||'Collettiva'):(l.student||'—')}</td>
                         <td style="padding:8px 12px;font-size:13px;">${fmTestoPiano(l.topic)||'—'}</td>
-                        <td style="padding:8px 12px;font-size:13px;text-align:right;">€${selected.tariffaOra}</td>
+                        <td style="padding:8px 12px;font-size:13px;text-align:right;white-space:nowrap;">€${fmNumEuro(fmImportoLezione(l, selected))}${fmPagataAOre(l, selected)?`<div style="font-size:10px;color:#999;">${fmMinutiLezione(l)} min</div>`:''}</td>
                         <td style="padding:8px 12px;font-size:12px;text-align:center;"><span style="background:${l.attendance==='presente'?'#dcfce7':l.attendance==='assente'?'#fee2e2':'#fef3c7'};color:${l.attendance==='presente'?'#166534':l.attendance==='assente'?'#991b1b':'#92400e'};padding:2px 8px;border-radius:20px;">${(typeof ATT_STYLES!=="undefined"&&ATT_STYLES[l.attendance]&&ATT_STYLES[l.attendance].label)||l.attendance||'—'}</span></td>
                       </tr>`).join('');
                     const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><title>Resoconto ${selected.nome||selected.name} — ${mLabel}</title>
@@ -2181,9 +2185,9 @@ th{background:#f9fafb;padding:10px 12px;font-size:11px;text-align:left;text-tran
 .footer{margin-top:40px;padding-top:16px;border-top:1px solid #e5e7eb;font-size:11px;color:#999;text-align:center;}
 @media print{body{padding:20px;}}</style></head><body>
 <div class="header"><div><div class="logo">🎵 Futuro Musica</div><div style="font-size:11px;color:#999;margin-top:2px;">Generato il ${new Date().toLocaleDateString('it-IT',{day:'2-digit',month:'long',year:'numeric'})}</div></div>
-<div style="text-align:right;"><div style="font-size:16px;font-weight:700;">${selected.nome||selected.name||'Docente'}</div><div style="font-size:12px;color:#666;">Tariffa: €${selected.tariffaOra}/ora · ${selected.strumento||'—'}</div></div></div>
-<h1>Resoconto mensile — ${mLabel}</h1><div style="font-size:14px;color:#666;margin-bottom:24px;">${nLez} lezioni · compenso lezioni: €${totale.toLocaleString('it-IT')}${(voci.length||totComp)?` · totale da versare: ${_eur(totNetto)}`:''}</div>
-<table><thead><tr><th>#</th><th>Data</th><th>Ora</th><th>Allievo / Corso</th><th>Argomento</th><th style="text-align:right;">Tariffa</th><th style="text-align:center;">Presenza</th></tr></thead>
+<div style="text-align:right;"><div style="font-size:16px;font-weight:700;">${selected.nome||selected.name||'Docente'}</div><div style="font-size:12px;color:#666;">Tariffa: €${fmNumEuro(selected.tariffaOra)}/ora · ${selected.strumento||'—'}</div></div></div>
+<h1>Resoconto mensile — ${mLabel}</h1><div style="font-size:14px;color:#666;margin-bottom:24px;">${nLez} lezioni · compenso lezioni: €${fmNumEuro(totale)}${(voci.length||totComp)?` · totale da versare: ${_eur(totNetto)}`:''}</div>
+<table><thead><tr><th>#</th><th>Data</th><th>Ora</th><th>Allievo / Corso</th><th>Argomento</th><th style="text-align:right;">Compenso</th><th style="text-align:center;">Presenza</th></tr></thead>
 <tbody>${rows}</tbody></table>
 ${voci.length ? `<h2 style="font-size:15px;font-weight:700;margin:28px 0 10px;">Competenze extra e acconti</h2>
 <table><thead><tr><th>Data</th><th>Descrizione</th><th>Categoria</th><th style="text-align:right;">Importo</th></tr></thead>
@@ -2192,7 +2196,7 @@ ${righeComp.length ? `<h2 style="font-size:15px;font-weight:700;margin:28px 0 10
 <table><thead><tr><th>Allievo</th><th>Relazione</th><th>Stato</th><th style="text-align:right;">Importo</th></tr></thead>
 <tbody>${rowsComp}</tbody></table>` : ''}
 <div class="totale"><div><div class="totale-label">Lezioni</div><div style="font-size:22px;font-weight:700;">${nLez}</div></div>
-<div><div class="totale-label">Compenso lezioni</div><div style="font-size:22px;font-weight:700;color:#166534;">€${totale.toLocaleString('it-IT')}</div></div>
+<div><div class="totale-label">Compenso lezioni</div><div style="font-size:22px;font-weight:700;color:#166534;">€${fmNumEuro(totale)}</div></div>
 ${totExtra ? `<div><div class="totale-label">Extra</div><div style="font-size:22px;font-weight:700;color:#166534;">+€${totExtra.toLocaleString('it-IT')}</div></div>` : ''}
 ${totAcconti ? `<div><div class="totale-label">Acconti</div><div style="font-size:22px;font-weight:700;color:#991b1b;">-€${totAcconti.toLocaleString('it-IT')}</div></div>` : ''}
 ${totComp ? `<div><div class="totale-label">Compensazione quote</div><div style="font-size:22px;font-weight:700;color:#6b21a8;">-€${totComp.toLocaleString('it-IT')}</div></div>` : ''}

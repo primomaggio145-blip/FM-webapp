@@ -40,10 +40,10 @@ function fmDocenteConvocato(l, docenteId, nome) {
 
 // [FM-PROVE-COMPENSO] Lezioni create dalla tab PROVE di un concerto (l.provaConcertoId = id del concerto).
 // Sono pagate a TUTTI i docenti coinvolti (principale + convocati) con la voce "PROVE CONCERTO":
-// 1 lezione = 1 tariffa del docente (come le altre lezioni), purché la presenza sia segnata (isLezionePagabile).
+// [FM-COMPENSO-A-ORE] a ore effettive (tariffa oraria / 60 × minuti), purché la presenza sia segnata (isLezionePagabile).
 const fmIsProvaConcerto = (l) => !!(l && l.provaConcertoId);
-// [FM-CONVOCATI-COMPENSO] Un docente CONVOCATO a una lezione (qualunque lezione, non solo le prove del concerto) è pagato come
-// per una lezione propria: 1 lezione = 1 tariffa oraria del docente, con le stesse regole di presenza. Il nome della funzione resta
+// [FM-CONVOCATI-COMPENSO] Un docente CONVOCATO a una lezione (qualunque lezione, non solo le prove del concerto) è pagato
+// a ore effettive ([FM-COMPENSO-A-ORE], vedi fmImportoLezione), con le stesse regole di presenza delle altre lezioni. Il nome della funzione resta
 // per compatibilità con i punti d'uso: vale per i convocati di ogni lezione; il teacherId conta solo per le PROVE CONCERTO
 // (per le altre lezioni il docente principale si riconosce già dal nome, come sempre).
 const fmProvaConcertoDelDocente = (l, docenteId) => {
@@ -51,6 +51,59 @@ const fmProvaConcertoDelDocente = (l, docenteId) => {
   const id = String(docenteId);
   if (fmConvocatiIds(l).includes(id)) return true;
   return fmIsProvaConcerto(l) && String(l.teacherId == null ? '' : l.teacherId) === id;
+};
+
+// ─── [FM-COMPENSO-A-ORE] COMPENSO DEL DOCENTE PER SINGOLA LEZIONE ───────────────
+// Regola UNICA usata da Docenti (Compenso, Bilancio, stampa), Dashboard del docente e Registra spesa:
+//  • PROVE CONCERTO (docente principale e convocati) e CONVOCAZIONI a lezioni di altri docenti:
+//    tariffa oraria / 60 × minuti effettivi (es. 16:00–16:30 = mezza tariffa, 90 min = una tariffa e mezza);
+//  • tutte le altre lezioni (docente principale): 1 lezione = 1 tariffa, qualunque sia la durata.
+const fmMinutiLezione = (l) => {
+  const n = Number(l && l.durata);
+  if (n > 0) return n;
+  return l && (l.tipo === 'collettivo' || l.tipo === 'collettiva') ? 60 : 45;   // stessi default di fm_sync.js
+};
+// true se il docente è quello principale della lezione (stesso confronto di matchTeacher in Docenti)
+const fmDocentePrincipale = (l, d) => {
+  const t = String((l && (l.teacher || l.docente)) || '').toLowerCase().trim();
+  if (!t || !d) return false;
+  return [d.teacherKey, d.nome || d.name].map(x => String(x || '').toLowerCase().trim()).filter(Boolean)
+    .some(k => t === k || t.includes(k) || k.includes(t));
+};
+const fmPagataAOre = (l, d) => !!l && !!d && (fmIsProvaConcerto(l)
+  || (fmConvocatiIds(l).includes(String(d.id)) && !fmDocentePrincipale(l, d)));
+const fmImportoLezione = (l, d) => {
+  const tar = Number(d && d.tariffaOra) || 0;
+  return fmPagataAOre(l, d) ? tar * fmMinutiLezione(l) / 60 : tar;
+};
+// Somma su un elenco di lezioni. Si arrotonda al centesimo solo il TOTALE: 4 prove da 15 minuti = 1 tariffa esatta.
+const fmCompensoLezioni = (lezioni, d) => {
+  const r = { tot: 0, nIntere: 0, nOre: 0, minutiOre: 0 };
+  (lezioni || []).forEach(l => {
+    r.tot += fmImportoLezione(l, d);
+    if (fmPagataAOre(l, d)) { r.nOre++; r.minutiOre += fmMinutiLezione(l); } else r.nIntere++;
+  });
+  r.tot = Math.round((r.tot + 1e-9) * 100) / 100;
+  return r;
+};
+// Importo in formato italiano: senza decimali se intero, altrimenti sempre 2 (12,50)
+const fmNumEuro = (n) => {
+  const v = Math.round(((Number(n) || 0) + 1e-9) * 100) / 100;
+  return v.toLocaleString('it-IT', Number.isInteger(v) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+};
+const fmDurataTesto = (min) => {
+  const h = Math.floor(min / 60), m = min % 60;
+  return [h ? `${h} h` : '', m || !h ? `${m} min` : ''].filter(Boolean).join(' ');
+};
+// Es. "12 × €12,50 + 2 h 45 min × €12,50/h"
+const fmFormulaCompenso = (lezioni, d) => {
+  const r = fmCompensoLezioni(lezioni, d), t = '€' + fmNumEuro(d && d.tariffaOra);
+  return [r.nIntere || !r.nOre ? `${r.nIntere} × ${t}` : '', r.nOre ? `${fmDurataTesto(r.minutiOre)} × ${t}/h` : ''].filter(Boolean).join(' + ');
+};
+// Ordine cronologico: data, poi orario (accetta anche "9:00" senza zero iniziale)
+const fmCmpDataOra = (a, b) => {
+  const k = (l) => String(l.date || '') + ' ' + String(l.hour || '').padStart(5, '0');
+  return k(a).localeCompare(k(b));
 };
 
 // ─── COLORE ACCENTO PERSONALIZZABILE ───────────────────────────────────────────
